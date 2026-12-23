@@ -1,0 +1,161 @@
+<Window x:Class="Pianofy.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="clr-namespace:Pianofy"
+        Title="Pianofy" Icon="pianofy.ico" Width="1240" Height="800" MinWidth="980" MinHeight="640" WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Back}" Foreground="{DynamicResource Text}" FontFamily="{StaticResource Ui}" FontSize="13"
+        UseLayoutRounding="True" AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver">
+  <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+
+    <DockPanel x:Name="LibraryPane" Width="264" Background="{DynamicResource Surface}">
+      <DockPanel DockPanel.Dock="Top" Margin="16,14,8,8">
+        <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE838;" ToolTip="Choose song folder" AutomationProperties.Name="Choose song folder" Click="ChooseFolder"/>
+        <Button DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE8E5;" ToolTip="Import .txt or .mid files" AutomationProperties.Name="Import songs" Click="ImportClick"/>
+        <TextBlock Text="Songs" FontFamily="{StaticResource Display}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      </DockPanel>
+      <DockPanel DockPanel.Dock="Top" Margin="16,0,8,10">
+        <Button x:Name="FavFilter" DockPanel.Dock="Right" Style="{StaticResource Icon}" Height="32" Content="&#xE734;" ToolTip="Show favourites only" AutomationProperties.Name="Show favourites only" Click="ToggleFavFilter"/>
+        <TextBox x:Name="Search" Tag="Search songs" AutomationProperties.Name="Search songs" TextChanged="SearchChanged"/>
+      </DockPanel>
+      <Button DockPanel.Dock="Bottom" Margin="16,8,16,16" Height="36" Content="Paste a new sheet" Click="NewSheet"/>
+      <Grid>
+        <ListBox x:Name="Songs" AutomationProperties.Name="Songs" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SongSelected" MouseDoubleClick="SongDoubleClick">
+          <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
+            <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+              <Border x:Name="b" Background="Transparent" CornerRadius="6" Margin="8,1" Padding="10,7"><ContentPresenter/></Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Raised}"/></Trigger>
+                <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Raised}"/><Setter Property="Foreground" Value="{DynamicResource AccentText}"/></Trigger>
+              </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+          </Style></ListBox.ItemContainerStyle>
+          <ListBox.ItemTemplate><DataTemplate><DockPanel>
+            <TextBlock x:Name="star" DockPanel.Dock="Right" Text="&#xE735;" FontFamily="{StaticResource Icons}" FontSize="11" Foreground="{DynamicResource AccentText}" VerticalAlignment="Center" Margin="8,0,0,0" Visibility="Collapsed"/>
+            <TextBlock x:Name="midi" DockPanel.Dock="Right" Text="MIDI" FontSize="11" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="8,0,0,0" Visibility="Collapsed"/>
+            <StackPanel><TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+              <TextBlock x:Name="artist" Text="{Binding Artist}" FontSize="12" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/></StackPanel></DockPanel>
+            <DataTemplate.Triggers>
+              <DataTrigger Binding="{Binding Favorite}" Value="True"><Setter TargetName="star" Property="Visibility" Value="Visible"/></DataTrigger>
+              <DataTrigger Binding="{Binding IsMidi}" Value="True"><Setter TargetName="midi" Property="Visibility" Value="Visible"/></DataTrigger>
+              <DataTrigger Binding="{Binding Artist}" Value=""><Setter TargetName="artist" Property="Visibility" Value="Collapsed"/></DataTrigger>
+            </DataTemplate.Triggers></DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock x:Name="EmptyList" Style="{StaticResource Label}" TextWrapping="Wrap" TextAlignment="Center" Margin="24" Visibility="Collapsed"/>
+      </Grid>
+    </DockPanel>
+
+    <Grid Grid.Column="1">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition x:Name="RollRow" Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+      <DockPanel Margin="20,12,12,10">
+        <StackPanel x:Name="HeaderButtons" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+          <Button x:Name="FavButton" Style="{StaticResource Icon}" Content="&#xE734;" ToolTip="Favourite this song" AutomationProperties.Name="Favourite this song" Click="ToggleFavorite"/>
+          <Button x:Name="EditButton" Style="{StaticResource Icon}" Content="&#xE70F;" ToolTip="Edit sheet" AutomationProperties.Name="Edit sheet" Click="EditSheet"/>
+          <Button x:Name="ThemeButton" Style="{StaticResource Icon}" ToolTip="Switch light or dark" AutomationProperties.Name="Switch light or dark" Click="FlipTheme"/>
+          <Button x:Name="SettingsButton" Style="{StaticResource Icon}" Content="&#xE713;" ToolTip="Settings" AutomationProperties.Name="Settings" Click="OpenSettings"/>
+        </StackPanel>
+        <StackPanel x:Name="WindowButtons" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+          <Button x:Name="PinButton" Style="{StaticResource Icon}" ToolTip="Keep on top" AutomationProperties.Name="Keep on top" Click="TogglePin"/>
+          <Button x:Name="MiniButton" Style="{StaticResource Icon}" Content="&#xE73F;" ToolTip="Mini player" AutomationProperties.Name="Mini player" Click="ToggleMini"/>
+        </StackPanel>
+        <StackPanel>
+          <TextBlock x:Name="SongTitle" FontFamily="{StaticResource Display}" FontSize="24" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <TextBox x:Name="NoteBox" Tag="Add a note, like the transposition to set in game" AutomationProperties.Name="Song note" Background="Transparent" Padding="0" Height="24" MaxWidth="560" HorizontalAlignment="Left" MinWidth="320" LostKeyboardFocus="CommitNote" KeyDown="CommitOnEnter"/>
+        </StackPanel>
+      </DockPanel>
+
+      <Grid x:Name="RollArea" Grid.Row="1">
+        <l:PianoView x:Name="Roll"/>
+        <TextBlock x:Name="BigCount" FontFamily="{StaticResource Display}" FontSize="96" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,40,0,0" IsHitTestVisible="False"/>
+      </Grid>
+
+      <StackPanel Grid.Row="2" Margin="20,12,20,12">
+        <l:SeekBar x:Name="Seek" Height="34" Track="{DynamicResource Hover}" Fill="{DynamicResource Accent}" AutomationProperties.Name="Song position"/>
+        <Grid Margin="0,8,0,0">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+            <TextBlock x:Name="Time" FontSize="15" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+            <TextBlock x:Name="Status" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal">
+            <Button x:Name="RepeatButton" Style="{StaticResource Icon}" AutomationProperties.Name="Repeat" Click="CycleRepeat"/>
+            <Button Style="{StaticResource Icon}" Content="&#xE892;" ToolTip="Previous song" AutomationProperties.Name="Previous song" Click="Previous"/>
+            <Button x:Name="PlayButton" Style="{StaticResource Play}" AutomationProperties.Name="Play" Margin="8,0" Click="PlayClick"/>
+            <Button Style="{StaticResource Icon}" Content="&#xE893;" ToolTip="Next song" AutomationProperties.Name="Next song" Click="Next"/>
+            <Button x:Name="StopButton" Style="{StaticResource Icon}" Content="&#xE71A;" ToolTip="Stop" AutomationProperties.Name="Stop" Click="StopClick"/>
+          </StackPanel>
+          <StackPanel x:Name="RightTools" Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <Button x:Name="LoopButton" Content="Loop from here" ToolTip="Repeat one section: set where it starts, then where it ends" Click="CycleLoop"/>
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+
+      <Border x:Name="Controls" Grid.Row="3" Background="{DynamicResource Surface}" Padding="20,16">
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="32"/><ColumnDefinition/><ColumnDefinition Width="32"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <StackPanel>
+            <TextBlock Text="Output" Style="{StaticResource Heading}"/>
+            <Border Background="{DynamicResource Raised}" CornerRadius="7" Padding="2" HorizontalAlignment="Left"><StackPanel Orientation="Horizontal">
+              <RadioButton x:Name="ListenMode" Style="{StaticResource Segment}" GroupName="out" Content="Listen here" Checked="OutputChanged"/>
+              <RadioButton x:Name="KeysMode" Style="{StaticResource Segment}" GroupName="out" Content="Press keys" Checked="OutputChanged"/></StackPanel></Border>
+            <DockPanel Margin="0,10,0,0" ToolTip="Notes are only typed while this window is in front">
+              <TextBlock Text="Play into" Style="{StaticResource Label}" Width="72"/>
+              <ComboBox x:Name="Target" Tag="Any window I click" AutomationProperties.Name="Play into" DropDownOpened="RefreshTargets" SelectionChanged="TargetChanged"/></DockPanel>
+            <DockPanel Margin="0,8,0,0">
+              <TextBlock Text="Transpose" Style="{StaticResource Label}" Width="72"/>
+              <Button Content="&#x2212;" Width="32" Padding="0" AutomationProperties.Name="Transpose down" Click="TransposeDown"/>
+              <TextBlock x:Name="TransposeText" Width="40" TextAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold"/>
+              <Button Content="+" Width="32" Padding="0" AutomationProperties.Name="Transpose up" Click="TransposeUp"/>
+              <Button Content="Best fit" Margin="8,0,0,0" HorizontalAlignment="Left" ToolTip="Find the key that stays on the keyboard and needs the least Shift" Click="BestFit"/></DockPanel>
+          </StackPanel>
+          <StackPanel Grid.Column="2">
+            <DockPanel Margin="0,0,0,6">
+              <Button x:Name="TapButton" DockPanel.Dock="Right" Height="24" Content="Tap along" ClickMode="Press" ToolTip="Play the real song and tap once for every note or chord. About 16 taps is best." Click="TapClick"/>
+              <TextBlock Text="Tempo" Style="{StaticResource Heading}" Margin="0" VerticalAlignment="Center"/></DockPanel>
+            <DockPanel><TextBlock x:Name="SpeedText" DockPanel.Dock="Right" Width="44" TextAlignment="Right" VerticalAlignment="Center"/><TextBlock Text="Speed" Style="{StaticResource Label}" Width="72"/>
+              <Slider x:Name="Speed" Minimum="25" Maximum="200" Value="100" SmallChange="5" LargeChange="5" TickFrequency="5" IsSnapToTickEnabled="True" AutomationProperties.Name="Speed" ValueChanged="PlaySettingChanged"/></DockPanel>
+            <StackPanel x:Name="SheetTempo">
+              <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="72"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <TextBlock Text="BPM" Style="{StaticResource Label}"/>
+                <TextBox x:Name="Bpm" Padding="3,0" TextAlignment="Center" Grid.Column="1" AutomationProperties.Name="BPM" LostKeyboardFocus="CommitTempo" KeyDown="CommitOnEnter"/>
+                <TextBlock Grid.Column="2" Text="Notes per beat" Style="{StaticResource Label}" Margin="12,0,8,0"/>
+                <TextBox x:Name="PerBeat" Padding="3,0" TextAlignment="Center" Grid.Column="3" AutomationProperties.Name="Notes per beat" LostKeyboardFocus="CommitTempo" KeyDown="CommitOnEnter"/></Grid>
+              <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="72"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <TextBlock Text="Length" Style="{StaticResource Label}"/>
+                <TextBox x:Name="LengthBox" Padding="3,0" TextAlignment="Center" Grid.Column="1" ToolTip="Type the real song's length, like 2:34, and the tempo is worked out for you" AutomationProperties.Name="Length" LostKeyboardFocus="CommitLength" KeyDown="CommitOnEnter"/>
+                <TextBlock Grid.Column="2" Text="Spacing" Style="{StaticResource Label}" Margin="12,0,8,0"/>
+                <ComboBox x:Name="Timing" Grid.Column="3" ToolTip="Even gives every note the same time. As written plays touching notes faster than spaced ones." AutomationProperties.Name="Spacing" SelectionChanged="TimingChanged">
+                  <ComboBoxItem Content="Even"/><ComboBoxItem Content="As written"/></ComboBox></Grid>
+            </StackPanel>
+            <TextBlock x:Name="MidiTempo" Style="{StaticResource Label}" Margin="0,12,0,0" TextWrapping="Wrap" Text="MIDI files carry their own timing. Use Speed to change it." Visibility="Collapsed"/>
+          </StackPanel>
+          <StackPanel Grid.Column="4">
+            <TextBlock Text="Touch" Style="{StaticResource Heading}"/>
+            <DockPanel ToolTip="How loosely notes land around the beat"><TextBlock x:Name="FeelText" DockPanel.Dock="Right" Width="44" TextAlignment="Right" VerticalAlignment="Center"/><TextBlock Text="Feel" Style="{StaticResource Label}" Width="72"/>
+              <Slider x:Name="Feel" Maximum="100" SmallChange="5" LargeChange="10" AutomationProperties.Name="Feel" ValueChanged="PlaySettingChanged"/></DockPanel>
+            <DockPanel Margin="0,16,0,0" ToolTip="Missed and wrong notes"><TextBlock x:Name="MistakesText" DockPanel.Dock="Right" Width="44" TextAlignment="Right" VerticalAlignment="Center"/><TextBlock Text="Mistakes" Style="{StaticResource Label}" Width="72"/>
+              <Slider x:Name="Mistakes" Maximum="100" SmallChange="5" LargeChange="10" AutomationProperties.Name="Mistakes" ValueChanged="PlaySettingChanged"/></DockPanel>
+            <DockPanel Margin="0,16,0,0" ToolTip="How long each key stays down"><TextBlock x:Name="HoldText" DockPanel.Dock="Right" Width="44" TextAlignment="Right" VerticalAlignment="Center"/><TextBlock Text="Hold" Style="{StaticResource Label}" Width="72"/>
+              <Slider x:Name="Hold" Minimum="10" Maximum="100" SmallChange="5" LargeChange="10" AutomationProperties.Name="Hold" ValueChanged="PlaySettingChanged"/></DockPanel>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}" Placement="Left" StaysOpen="False" AllowsTransparency="True">
+      <Border Background="{DynamicResource Raised}" CornerRadius="10" Padding="20" Width="340" Margin="0,0,8,0" TextElement.Foreground="{DynamicResource Text}">
+        <StackPanel>
+          <TextBlock Text="Shortcuts" Style="{StaticResource Heading}"/>
+          <StackPanel x:Name="ShortcutRows"/>
+          <TextBlock x:Name="ShortcutInfo" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,4,0,16" Text="These work while your game is in front. Click one to change it."/>
+          <TextBlock Text="Playing into a window" Style="{StaticResource Heading}"/>
+          <CheckBox x:Name="FocusBox" Content="Pause when it loses focus" Click="WindowSettingChanged"/>
+          <DockPanel Margin="0,12,0,0"><TextBlock x:Name="CountText" DockPanel.Dock="Right" Width="44" TextAlignment="Right" VerticalAlignment="Center"/><TextBlock Text="Count-in" Style="{StaticResource Label}" Width="88"/>
+            <Slider x:Name="CountIn" Maximum="10" IsSnapToTickEnabled="True" TickFrequency="1" SmallChange="1" LargeChange="1" AutomationProperties.Name="Count-in" ValueChanged="WindowSettingChanged"/></DockPanel>
+          <DockPanel Margin="0,8,0,0"><TextBlock x:Name="ShiftText" DockPanel.Dock="Right" Width="44" TextAlignment="Right" VerticalAlignment="Center"/><TextBlock Text="Shift hold" Style="{StaticResource Label}" Width="88"/>
+            <Slider x:Name="ShiftHold" Maximum="30" IsSnapToTickEnabled="True" TickFrequency="1" SmallChange="1" LargeChange="5" AutomationProperties.Name="Shift hold" ValueChanged="WindowSettingChanged"/></DockPanel>
+          <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,4,0,0" Text="Raise Shift hold if sharps come out as plain notes in your game."/>
+        </StackPanel>
+      </Border>
+    </Popup>
+  </Grid>
+</Window>
