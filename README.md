@@ -1,68 +1,153 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<div align="center">
+
+<img src="assets/icon.svg" width="88" height="88" alt="Pianofy logo">
 
 # Pianofy
 
-Plays Virtual Piano sheets and MIDI files for you on Windows, either through your speakers or by pressing keys in Roblox, virtualpiano.net or any other 61-key piano.
+**A piano autoplayer for Windows.**<br>
+Paste a Virtual Piano sheet or drop in a MIDI file. Hear it on a recorded grand piano, or let Pianofy press the keys in your game.
 
-![Pianofy playing Moonlight Sonata](assets/screenshot.png)
+[![Release](https://img.shields.io/github/v/release/purevices/pianofy?style=flat-square&color=d9363c&labelColor=131416)](https://github.com/purevices/pianofy/releases/latest)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-131416?style=flat-square)
+![.NET 10](https://img.shields.io/badge/.NET-10-131416?style=flat-square)
+
+[**Download**](https://github.com/purevices/pianofy/releases/latest) · [Quick start](#quick-start) · [Sheet format](#sheet-format) · [Build from source](#build-from-source)
+
+<br>
+
+<img src="assets/screenshot.png" width="900" alt="Pianofy with Moonlight Sonata loaded: playlists on the left, falling notes over a 61-key piano, and controls for sound, tempo and touch">
+
+</div>
+
+## Features
+
+| | |
+|---|---|
+| **Seven recorded pianos** | Grand, soft, upright, electric, classic grand, living room and honky-tonk. Add your own SoundFonts too. |
+| **Plays with feeling** | Brings out the melody, softens the chords and works the sustain pedal. MIDI files keep the loudness and pedal they were recorded with. |
+| **Plays in your game** | Types into Roblox, virtualpiano.net or any other 61-key piano, and pauses when you click away. |
+| **Finds the speed** | Reads the song's length from a pasted sheet and sets the tempo. No length? Tap along to the real song. |
+| **Playlists** | Drag songs in, drag to reorder, and let them play through. |
+| **Practice tools** | Loop a section, slow it down, transpose, or find the key that fits the keyboard best. |
 
 ## Install
 
-1. Download `Pianofy.zip` from [Releases](https://github.com/purevices/pianofy/releases/latest). It is large because the pianos are inside.
-2. Unzip it and open `Pianofy.exe`. Keep the `Sounds` folder next to it.
+1. Download **`Pianofy.zip`** from the [latest release](https://github.com/purevices/pianofy/releases/latest). The pianos are inside, so it is about 450 MB.
+2. Unzip it and open **`Pianofy.exe`**. Keep the `Sounds` folder next to it.
 3. If Windows asks for .NET, install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
 
-## Use it
+## Quick start
 
-1. Pick a song. Three come included. Add more by dropping in `.txt` or `.mid` files, or with **Paste a new sheet**.
-2. **Listen here** plays it on your PC. Choose from seven recorded pianos under **Sound**. Pianofy brings out the melody and uses the pedal by itself; MIDI files keep the loudness and pedal they were recorded with. You can turn this off in Settings. To add your own, put a SoundFont (`.sf2`) in the `Sounds` folder next to `Pianofy.exe` and restart.
-3. To play in a game, choose the game under **Play into** and press Play. Pianofy switches to that window, counts in, and pauses if you click away.
+1. **Add a song.** Click **Paste sheet**, or drop in a `.txt` or `.mid` file. Three classical pieces are included.
+2. **Choose where it plays.** **Listen here** uses your speakers. **Press keys** plays into the window you pick under **Play into**.
+3. **Press Play**, or F4 from inside your game.
 
-| Shortcut | Does |
-|---|---|
-| F4 | Play or pause |
-| F6 | Stop |
-| F7 / F8 | Slower / faster |
-| F9 / F10 | Previous / next song |
+| Shortcut | Action |
+|:---|:---|
+| <kbd>F4</kbd> | Play or pause |
+| <kbd>F6</kbd> | Stop |
+| <kbd>F7</kbd> <kbd>F8</kbd> | Slower, faster |
+| <kbd>F9</kbd> <kbd>F10</kbd> | Previous, next song |
 
-Shortcuts work while the game is in front and can be changed in Settings.
+You can change these in Settings.
 
-**Getting the speed right:** when you copy a sheet from virtualpiano.net, include the part that says `LENGTH: 0:32`. Pianofy reads it, sets the speed, and removes it from the notes. A "How to Play" explanation of the symbols is removed too. You can also type the length yourself, or play the real song and press **Tap along** once for every note or chord.
+> [!TIP]
+> When you copy a sheet from a website, include the part that says `LENGTH: 2:44`. Pianofy sets the speed from it and keeps it out of the notes.
 
-**Sharps coming out as plain notes?** Raise **Shift hold** in Settings. If no notes arrive at all, the game may be running as administrator; Pianofy then has to as well.
+## Sheet format
 
-## Playlists
+| Write | To play |
+|:---|:---|
+| `asd` | Notes one after another |
+| `a s d` | The same, more slowly |
+| `[asd]` | A chord |
+| `{asd}` | A fast run |
+| `-` | A pause as long as one note |
+| `\|` or an empty line | A longer pause |
+| `#BPM 90` | A new tempo from this line on |
 
-Press **+** to make a playlist, then drag songs onto it. Inside a playlist, drag to change the order; it plays through on its own. Right-click a song or playlist for more. Removing a song from a playlist never deletes it.
+This is **Spaced** timing, the default for new sheets. Switch to **Even** to give every note the same time.
 
-**Find songs** searches the web for a sheet in your browser. Copy the notes there and Pianofy saves the song by itself. Copy the page's length too and the speed is set. It only looks at what you copy while that window is waiting.
+<details>
+<summary><b>File format and VP Autoplayer sheets</b></summary>
+<br>
 
-## Sheets
-
-New sheets use **Spaced** spacing: `asd` is quick, `a s d` is slower, and `|` or an empty line pauses longer. **Even** gives every note the same time, like VP Autoplayer. `[asd]` is a chord, `{asd}` is a fast run, each `-` is a pause as long as a note, and lines starting with `#` are ignored. Each song remembers its own tempo, speed and transposition. To change tempo partway, put a line like `#BPM 90` where it happens. Tempo and notes are kept in the file's first line, in the format VP Autoplayer uses, so its sheets work here:
+Each song is a text file. Its tempo and notes are saved in the first line, in the format VP Autoplayer uses, so sheets from there work as they are:
 
 ```
 #META {"bpm": 100, "subdiv": 4, "note": "Transposed -1"}
 [adg] s s u o | s d f | o f f f d x
 ```
 
-Songs live in `Documents\Pianofy Songs` unless you choose another folder. Settings are in `%AppData%\Pianofy`.
+Other lines starting with `#` are ignored. Songs are kept in `Documents\Pianofy Songs` unless you choose another folder, and settings in `%AppData%\Pianofy`.
 
-## Build
+</details>
 
-Needs the .NET 10 SDK.
+## Troubleshooting
 
-The pianos are too big for the repository. The quickest way to get all seven is to copy the `.sf2` files from the release's `Sounds` folder into `sounds`. Otherwise, the script below downloads three of them; `tools/MakePianos` makes the other four from the recordings listed in [sounds/CREDITS.txt](sounds/CREDITS.txt), and needs ffmpeg. Without them, or with `dotnet run`, you get the sound built into Windows.
+<details>
+<summary><b>Sharps come out as plain notes</b></summary>
+<br>
 
-```
-powershell -ExecutionPolicy Bypass -File sounds/get-sounds.ps1
-dotnet run --project src/Pianofy
+Raise **Shift hold** in Settings. Some games need Shift held a little longer to notice it.
+
+</details>
+
+<details>
+<summary><b>No notes reach the game</b></summary>
+<br>
+
+The game may be running as administrator. Close Pianofy and run it as administrator too.
+
+</details>
+
+<details>
+<summary><b>The song is too fast or too slow</b></summary>
+<br>
+
+Type the real song's length into **Length**. Or press **Tap along** and tap once for every note or chord while the real song plays.
+
+</details>
+
+<details>
+<summary><b>I want a different piano sound</b></summary>
+<br>
+
+Put any SoundFont (`.sf2`) in the `Sounds` folder next to `Pianofy.exe` and restart. It appears under **Sound**.
+
+</details>
+
+## Build from source
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+
+```powershell
+git clone https://github.com/purevices/pianofy.git
+cd pianofy
 dotnet test
+dotnet run --project src/Pianofy
+```
+
+The pianos are too big for the repository, so `dotnet run` uses the sound built into Windows. To make a full build, copy the `.sf2` files from the release into `sounds`, then:
+
+```powershell
 dotnet publish src/Pianofy -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist
 ```
 
+<details>
+<summary><b>Getting the pianos without the release</b></summary>
+<br>
+
+`sounds/get-sounds.ps1` downloads three of them. `tools/MakePianos` makes the other four from the recordings listed in [sounds/CREDITS.txt](sounds/CREDITS.txt), and needs ffmpeg.
+
+</details>
+
 ## Credits
 
-Inspired by [VP Autoplayer](https://github.com/DayLime/VP-Autoplayer). The three included sheets come from that project; see [THIRD-PARTY.md](THIRD-PARTY.md).
+- **Grand piano:** Alexander Holm and the [Accurate-Salamander Project](https://www.ir.isas.jaxa.jp/~cyamauch/AccurateSalamander/), CC BY
+- **Electric piano:** [jRhodes3d](https://github.com/sfzinstruments/jlearman.jRhodes3d) by Jeff Learman, CC BY 4.0
+- **Classic grand piano:** Zenph Studios and [FreePats](https://freepats.zenvoid.org/Piano/), CC BY 3.0
+- **The other pianos:** Karoryfer Samples, Versilian Studios, Ivy Audio and FreePats, CC0
+- **Included sheets, and the idea:** [VP Autoplayer](https://github.com/DayLime/VP-Autoplayer), MIT
 
-The grand piano is by Alexander Holm and the Accurate-Salamander Project, and the electric piano by Jeff Learman, both under CC BY. All seven are credited in [sounds/CREDITS.txt](sounds/CREDITS.txt).
+Full details are in [sounds/CREDITS.txt](sounds/CREDITS.txt) and [THIRD-PARTY.md](THIRD-PARTY.md). Pianofy is not affiliated with Roblox or Virtual Piano.
