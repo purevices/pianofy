@@ -41,6 +41,10 @@ static class Native
     [DllImport("user32.dll")] public static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint vk);
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(nint window, int id);
 
+    // ---- clipboard ----
+    [DllImport("user32.dll")] public static extern bool AddClipboardFormatListener(nint window);
+    [DllImport("user32.dll")] public static extern bool RemoveClipboardFormatListener(nint window);
+
     // ---- windows ----
     delegate bool EnumProc(nint window, nint state);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, nint state);

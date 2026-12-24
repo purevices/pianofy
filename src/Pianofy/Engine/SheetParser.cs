@@ -2,19 +2,44 @@ using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Pianofy.Engine;
 
 /// <summary>Reads Virtual Piano text sheets, including the "#META {json}" header used by VP Autoplayer.</summary>
-public static class SheetParser
+public static partial class SheetParser
 {
     /// <param name="spaced">
     /// False: every note, chord and | takes one slot (VP Autoplayer timing).
     /// True: follows Virtual Piano's rules, where a space, a | and an empty line each add a longer pause,
     /// and [a s d] is a quick run. The rules give no numbers, so the pause lengths below are our choice.
     /// </param>
+    /// <remarks>Either way, {asd} plays at double speed and each - is a silent note.</remarks>
     /// <param name="bpm">The song's main tempo. A "#BPM 90" line changes tempo from there on, relative to this.</param>
     const double Touching = 0.5, Space = 0.5, Bar = 1, Paragraph = 2, Run = 0.25;
+
+    // The key some sites print above a sheet: "How to Play Lover Girl:", "[abc] = Play simultaneously (Chord)".
+    // Its letters would be played. No sheet uses "=" for anything else.
+    [GeneratedRegex("""
+          how\s+to\s+play\b[^\S\n]*(?<title>[^\n:]*):
+        | ^[^\S\n]*how\s+to\s+play\b[^\S\n]*(?<title>[^\n:]*)$
+        | (?:\[abc\]|\{abc\}|\babc\b|-+(?:\s*/\s*-+)*|\|)\s*=\s*(?:play\s+(?:in\s+sequence|simultaneously|(?:a\s+)?fast\s+sequence)|(?:long\s+|short\s+)?pause)(?:\s*\(\w+\))?
+        | ^[^\S\n]*[^\s=\#][^\n=]{0,20}=[^\S\n]*[a-z][^\n]*$
+        """, RegexOptions.IgnoreCase | RegexOptions.IgnorePatternWhitespace | RegexOptions.Multiline)]
+    private static partial Regex Legend();
+
+    /// <summary>Takes out the explanation of the symbols, and returns the song title if it named one.</summary>
+    public static string WithoutLegend(string text, out string? title)
+    {
+        string? found = null;
+        text = Legend().Replace(text.Replace("\r\n", "\n"), m =>
+        {
+            if (m.Groups["title"].Value.Trim() is { Length: > 0 } t) found ??= t;
+            return "";
+        });
+        title = found;
+        return text;
+    }
 
     public static Song Parse(string title, string path, string text, bool spaced, double bpm = 120)
     {
@@ -43,7 +68,7 @@ public static class SheetParser
             space = paragraph = false;
         }
 
-        foreach (var line in text.Split('\n'))
+        foreach (var line in WithoutLegend(text, out _).Split('\n'))
         {
             if (line.TrimStart().StartsWith('#'))
             {
@@ -52,18 +77,23 @@ public static class SheetParser
             }
             space = true;
             if (string.IsNullOrWhiteSpace(line)) paragraph = true;
+            bool fast = false;
             for (int i = 0; i < line.Length; i++)
             {
                 char c = line[i];
-                if (char.IsWhiteSpace(c)) { space = true; continue; }
+                if (c == '{') { fast = line.IndexOf('}', i) > 0; continue; }
+                if (c == '}') { fast = false; continue; }
+                if (char.IsWhiteSpace(c)) { if (!fast) space = true; continue; }
+                double step = scale * (spaced ? Touching : 1) * (fast ? 0.5 : 1);
+                // Word processors turn -- into one long dash.
+                if (c is '-' or '\u2013' or '\u2014') { Token(); pos += c == '\u2014' ? 2 * step : step; continue; }
                 if (c == ']') continue;
                 if (c == '|') { Token(); pos += Bar * scale; continue; }
 
                 if (c != '[')
                 {
                     Token();
-                    double step = scale * (spaced ? Touching : 1);
-                    Add(c, step);
+                    Add(c, fast ? scale : step);
                     pos += step;
                     continue;
                 }
@@ -81,8 +111,7 @@ public static class SheetParser
                 }
                 else
                 {
-                    double step = scale * (spaced ? Touching : 1);
-                    foreach (char n in inner.Where(n => !char.IsWhiteSpace(n)).Distinct()) Add(n, step);
+                    foreach (char n in inner.Where(n => !char.IsWhiteSpace(n)).Distinct()) Add(n, fast ? scale : step);
                     pos += step;
                 }
             }

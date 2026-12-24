@@ -1,0 +1,37 @@
+Grand piano
+  Accurate-Salamander Grand Piano V6.3, a Yamaha C5.
+  Recorded by Alexander Holm; corrected by the Accurate-Salamander Project (C. Yamauchi).
+  https://www.ir.isas.jaxa.jp/~cyamauch/AccurateSalamander/
+  Creative Commons Attribution: https://creativecommons.org/licenses/by/3.0/
+
+Soft piano
+  Osiris Piano 0.925, a Yamaha C2 played very quietly with the soft pedal down,
+  by Karoryfer Samples and Versilian Studios. CC0 1.0.
+  https://github.com/sfzinstruments/Osiris_Piano
+
+Upright piano
+  Knight upright from the Versilian Community Sample Library, recorded by Simon Dalzell
+  of Ivy Audio. CC0 1.0. https://github.com/sgossner/VCSL
+
+Electric piano
+  jRhodes3d, a 1977 Rhodes Mark I, by Jeff Learman.
+  https://github.com/sfzinstruments/jlearman.jRhodes3d
+  Creative Commons Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+The four above were changed for Pianofy: converted to SF2, trimmed, and some of the
+loudness layers and extra sounds left out. All but the grand were also evened out from
+key to key.
+
+Classic grand piano
+  FreePats YDP Grand Piano, 2016-08-04, by roberto@zenvoid.org. Renamed, otherwise unchanged.
+  Built from the Zenph Studios Yamaha Disklavier Pro Piano Multisamples for OLPC,
+  recorded by Dr. Mikhail Krishtal and his team at Zenph Studios.
+  Creative Commons Attribution 3.0: https://creativecommons.org/licenses/by/3.0/
+
+Living room piano
+  FreePats Upright Piano KW, 2022-02-21, recorded by Gonzalo and Roberto. Renamed. CC0 1.0.
+
+Honky-tonk piano
+  FreePats Old Piano FB (small), 2020-04-01, recorded by Piotr Barcz. CC0 1.0.
+
+The last three: https://freepats.zenvoid.org/Piano/

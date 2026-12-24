@@ -2,7 +2,7 @@ using System.IO;
 
 namespace Pianofy.Engine;
 
-/// <summary>Minimal Standard MIDI File reader: notes and tempo changes only. Drums are left out.</summary>
+/// <summary>Minimal Standard MIDI File reader: notes, loudness, sustain pedal and tempo changes. Drums are left out.</summary>
 public static class MidiReader
 {
     public static Song Read(string title, string path, byte[] data)
@@ -20,36 +20,52 @@ public static class MidiReader
         int division = (d[12] << 8) | d[13];
         if (division == 0) throw new InvalidDataException("This MIDI file has no timing information.");
 
-        var raw = new List<(long On, long Off, int Pitch)>();
+        var raw = new List<(long On, long Off, int Pitch, int Velocity)>();
+        var pedals = new List<(long Tick, int Channel, bool Down)>();
         var tempos = new List<(long Tick, int Micros)>();
         int p = 8 + Int32(d, 4);
         while (p + 8 <= d.Length)
         {
             int length = Int32(d, p + 4), start = p + 8;
             if (length < 0 || start + length > d.Length) throw new InvalidDataException("This MIDI file is damaged or incomplete.");
-            if (Tag(d, p, "MTrk")) ReadTrack(d, start, start + length, raw, tempos);
+            if (Tag(d, p, "MTrk")) ReadTrack(d, start, start + length, raw, tempos, pedals);
             p = start + length;
         }
 
         var toSeconds = Clock(division, tempos);
         var notes = raw
             .GroupBy(n => (n.On, n.Pitch))
-            .Select(g => (g.Key.On, Off: g.Max(n => n.Off), g.Key.Pitch))
+            .Select(g => (g.Key.On, Off: g.Max(n => n.Off), g.Key.Pitch, Velocity: g.Max(n => n.Velocity)))
             .OrderBy(n => n.On).ThenBy(n => n.Pitch)
-            .Select(n => new Note(toSeconds(n.On), toSeconds(n.Off) - toSeconds(n.On), n.Pitch))
+            .Select(n => new Note(toSeconds(n.On), toSeconds(n.Off) - toSeconds(n.On), n.Pitch, n.Velocity))
             .ToArray();
         if (notes.Length == 0) throw new InvalidDataException("This MIDI file has no piano notes.");
 
         double lead = notes[0].Start;
         for (int i = 0; i < notes.Length; i++) notes[i] = notes[i] with { Start = notes[i].Start - lead };
-        return new(title, path, true, notes, notes.Max(n => n.Start + n.Length), 0);
+        return new(title, path, true, notes, notes.Max(n => n.Start + n.Length), 0)
+            { Pedal = Pedal(pedals, t => toSeconds(t) - lead) };
     }
 
-    static void ReadTrack(byte[] d, int p, int end, List<(long, long, int)> notes, List<(long, int)> tempos)
+    /// <summary>One pedal for every channel: down while any of them holds it.</summary>
+    static PedalMove[] Pedal(List<(long Tick, int Channel, bool Down)> pedals, Func<long, double> time)
+    {
+        var held = new HashSet<int>();
+        var moves = new List<PedalMove>();
+        foreach (var (tick, channel, down) in pedals.OrderBy(p => p.Tick))
+        {
+            bool was = held.Count > 0;
+            if (down) held.Add(channel); else held.Remove(channel);
+            if (held.Count > 0 != was) moves.Add(new(time(tick), !was));
+        }
+        return [.. moves];
+    }
+
+    static void ReadTrack(byte[] d, int p, int end, List<(long, long, int, int)> notes, List<(long, int)> tempos, List<(long, int, bool)> pedals)
     {
         long tick = 0;
         int status = 0;
-        var open = new Dictionary<int, Queue<long>>();
+        var open = new Dictionary<int, Queue<(long Tick, int Velocity)>>();
 
         int VarInt()
         {
@@ -75,19 +91,23 @@ public static class MidiReader
             int kind = status & 0xF0, channel = status & 0x0F;
             if (kind is 0xC0 or 0xD0) { p++; continue; }
             int a = d[p++], b = d[p++];
+            if (kind == 0xB0 && a == 64 && channel != 9) pedals.Add((tick, channel, b >= 64));
             if (channel == 9 || kind is not (0x80 or 0x90)) continue;
 
             int id = (channel << 8) | a;
             if (kind == 0x90 && b > 0)
             {
                 if (!open.TryGetValue(id, out var starts)) open[id] = starts = new();
-                starts.Enqueue(tick);
+                starts.Enqueue((tick, b));
             }
             else if (open.TryGetValue(id, out var starts) && starts.Count > 0)
-                notes.Add((starts.Dequeue(), tick, a));
+            {
+                var (on, velocity) = starts.Dequeue();
+                notes.Add((on, tick, a, velocity));
+            }
         }
         foreach (var (id, starts) in open)
-            foreach (long on in starts) notes.Add((on, tick, id & 0xFF));
+            foreach (var (on, velocity) in starts) notes.Add((on, tick, id & 0xFF, velocity));
     }
 
     static Func<long, double> Clock(int division, List<(long Tick, int Micros)> tempos)

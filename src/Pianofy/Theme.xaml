@@ -135,6 +135,25 @@
     </Grid><ControlTemplate.Triggers><Trigger Property="SelectedItem" Value="{x:Null}"><Setter TargetName="hint" Property="Visibility" Value="Visible"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
   </Style>
 
+  <Style TargetType="ContextMenu">
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="FontFamily" Value="{StaticResource Ui}"/><Setter Property="FontSize" Value="13"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu"><Border Background="{DynamicResource Raised}" CornerRadius="8" Padding="4" MinWidth="180"><ItemsPresenter/></Border></ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="MenuItem">
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
+      <Border x:Name="b" Background="Transparent" CornerRadius="5" Padding="10,7"><DockPanel>
+        <TextBlock x:Name="arrow" DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="{StaticResource Icons}" FontSize="10" VerticalAlignment="Center" Margin="16,0,0,0" Visibility="Collapsed"/>
+        <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+        <Popup x:Name="PART_Popup" Placement="Right" AllowsTransparency="True" Focusable="False" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
+          <Border Background="{DynamicResource Raised}" CornerRadius="8" Padding="4" MinWidth="160" MaxHeight="360"><ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer></Border></Popup>
+      </DockPanel></Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+        <Trigger Property="HasItems" Value="True"><Setter TargetName="arrow" Property="Visibility" Value="Visible"/></Trigger>
+      </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+  </Style>
+
   <Style TargetType="ToolTip">
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip"><Border Background="{DynamicResource Hover}" CornerRadius="6" Padding="10,6" MaxWidth="280">
       <TextBlock Text="{TemplateBinding Content}" TextWrapping="Wrap" Foreground="{DynamicResource Text}" FontFamily="{StaticResource Ui}" FontSize="12"/></Border></ControlTemplate></Setter.Value></Setter>

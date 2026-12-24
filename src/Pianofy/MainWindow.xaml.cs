@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
@@ -6,7 +5,6 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -19,17 +17,16 @@ public partial class MainWindow : Window
 {
     readonly AppSettings settings = AppSettings.Load();
     readonly KeyboardOutput keyboard = new();
-    readonly SynthOutput synth = new();
+    IPiano synth;
     readonly Player player;
-    readonly ObservableCollection<SongEntry> songs = [];
-    readonly ICollectionView view;
+    List<SongEntry> songs = [];
 
     SongEntry? current;
     string? sheetText;
     SongPrefs prefs = new();
     readonly TapTempo taps = new();
     TargetWindow? target;
-    bool loading = true, favoritesOnly, mini;
+    bool loading = true, mini;
     Rect fullBounds;
     string? message;
     Button? capturing;
@@ -39,16 +36,16 @@ public partial class MainWindow : Window
     {
         App.UseTheme(settings.Dark);
         InitializeComponent();
+        var sounds = Pianos.Names();
+        Sound.ItemsSource = sounds;
+        Sound.SelectedItem = settings.Sound is { } chosen && sounds.Contains(chosen) ? chosen : sounds[0];
+        synth = Pianos.Create((string)Sound.SelectedItem);
         player = new Player(settings.SendKeys ? keyboard : synth);
         Roll.Player = Seek.Player = player;
         Seek.Seeked += () => Roll.InvalidateVisual();
         player.Finished += () => Dispatcher.BeginInvoke(OnFinished);
         player.Failed += e => Dispatcher.BeginInvoke(() => message = e.Message);
 
-        view = CollectionViewSource.GetDefaultView(songs);
-        view.Filter = o => o is SongEntry s && (!favoritesOnly || s.Favorite)
-            && (s.Name + " " + s.Artist).Contains(Search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase);
-        Songs.ItemsSource = view;
 
         ShowSettings();
         BuildShortcutRows();
@@ -57,8 +54,8 @@ public partial class MainWindow : Window
         if (settings.Folder == AppSettings.DefaultFolder && !Directory.Exists(settings.Folder))
             Try(() => Library.AddStarterSongs(settings.Folder), "Couldn't create the song folder");
         RefreshSongs();
-        Songs.SelectedItem = songs.FirstOrDefault(s => s.Path == settings.LastSong) ?? songs.FirstOrDefault();
-        if (Songs.SelectedItem is null) LoadSong(null);
+        LoadSong(settings.LastSong is { } last && File.Exists(last) ? EntryFor(last) : songs.FirstOrDefault());
+        View(Source.All);
 
         CompositionTarget.Rendering += (_, _) => OnFrame();
         Activated += (_, _) => RefreshSongs();
@@ -146,50 +143,14 @@ public partial class MainWindow : Window
         List<string> files;
         try { files = Library.Scan(settings.Folder); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { message = "Couldn't read the song folder: " + e.Message; return; }
-        if (!files.SequenceEqual(songs.Select(s => s.Path)))
-        {
-            foreach (var gone in songs.Where(s => !files.Contains(s.Path)).ToList()) songs.Remove(gone);
-            for (int i = 0; i < files.Count; i++)
-                if (i >= songs.Count || songs[i].Path != files[i])
-                    songs.Insert(i, new(files[i], settings.Favorites.Contains(files[i])));
-        }
-        ShowEmptyList();
+        if (current is not null && !File.Exists(current.Path)) LoadSong(null);
+        if (files.SequenceEqual(songs.Select(s => s.Path))) return;
+        songs = [.. files.Select(EntryFor)];
+        ShowSources();
+        ShowList();
     }
 
-    void ShowEmptyList()
-    {
-        EmptyList.Visibility = view.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
-        EmptyList.Text = songs.Count == 0 ? "No songs here yet. Drop in .txt or .mid files, or paste a sheet."
-            : Search.Text.Trim().Length > 0 ? "No songs match your search." : "No favourites yet. Star a song to keep it here.";
-    }
-
-    void SearchChanged(object s, TextChangedEventArgs e) => Refilter();
-    void ToggleFavFilter(object s, RoutedEventArgs e)
-    {
-        favoritesOnly = !favoritesOnly;
-        FavFilter.Content = favoritesOnly ? "\uE735" : "\uE734";
-        Refilter();
-    }
-
-    void Refilter()
-    {
-        if (view is null) return;
-        view.Refresh();
-        // A filter that hides the loaded song must not stop it.
-        if (current is not null && view.Contains(current)) Songs.SelectedItem = current;
-        ShowEmptyList();
-    }
-
-    void SongSelected(object s, SelectionChangedEventArgs e)
-    {
-        if (Songs.SelectedItem is SongEntry entry) { if (entry != current) LoadSong(entry); }
-        else if (current is not null && !songs.Contains(current)) LoadSong(null);
-    }
-
-    void SongDoubleClick(object s, MouseButtonEventArgs e)
-    {
-        if (e.OriginalSource is FrameworkElement { DataContext: SongEntry } && player.State == PlayState.Stopped) Play();
-    }
+    void SearchChanged(object s, TextChangedEventArgs e) => ShowList();
 
     void LoadSong(SongEntry? entry)
     {
@@ -252,10 +213,7 @@ public partial class MainWindow : Window
     void ToggleFavorite(object s, RoutedEventArgs e)
     {
         if (current is null) return;
-        current.Favorite = !current.Favorite;
-        if (current.Favorite) settings.Favorites.Add(current.Path); else settings.Favorites.Remove(current.Path);
-        FavButton.Content = current.Favorite ? "\uE735" : "\uE734";
-        if (favoritesOnly) Refilter();
+        SetFavorite(current, !current.Favorite);
     }
 
     void ChooseFolder(object s, RoutedEventArgs e)
@@ -264,7 +222,8 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) != true) return;
         settings.Folder = dialog.FolderName;
         RefreshSongs();
-        Songs.SelectedItem ??= songs.FirstOrDefault();
+        View(Source.All);
+        if (current is null) { playingFrom = viewing; LoadSong(songs.FirstOrDefault()); ShowList(); }
     }
 
     void ImportClick(object s, RoutedEventArgs e)
@@ -287,42 +246,49 @@ public partial class MainWindow : Window
     void Import(string[] files)
     {
         string? last = null;
+        var added = new List<string>();
         string? problem = null;
         foreach (string file in files)
         {
             if (!File.Exists(file) || !Library.IsSong(file)) { problem = $"{Path.GetFileName(file)} is not a .txt or .mid file."; continue; }
-            Try(() => { Directory.CreateDirectory(settings.Folder); last = Library.Import(file, settings.Folder); }, "Couldn't import " + Path.GetFileName(file));
+            Try(() => { Directory.CreateDirectory(settings.Folder); last = Library.Import(file, settings.Folder); added.Add(last); }, "Couldn't import " + Path.GetFileName(file));
         }
-        if (last is not null) Open(last);
+        // Everything dropped on a playlist belongs in it, not only the last file.
+        if (last is not null) Open(last, added);
         if (problem is not null) message = problem;
     }
 
-    void Open(string path)
+    /// <param name="added">New songs, which join the playlist being viewed. Empty after editing an old one.</param>
+    void Open(string path, List<string> added)
     {
         RefreshSongs();
+        if (viewing.Playlist is { } list && added.Count > 0) { foreach (string p in added) list.Add(p); Try(settings.Save, "Couldn't save your playlists"); }
+        else if (added.Count > 0) viewing = Source.All;
         Search.Clear();
-        if (favoritesOnly) ToggleFavFilter(this, new());
-        var entry = songs.FirstOrDefault(x => x.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
-        if (entry is null) return;
-        Songs.SelectedItem = entry;
-        Songs.ScrollIntoView(entry);
-        if (entry != current) LoadSong(entry);
+        var entry = EntryFor(path);
+        if (added.Count > 0) playingFrom = viewing;
+        LoadSong(entry);
+        ShowSources();
+        ShowList();
+        if (shown.Contains(entry)) Songs.ScrollIntoView(entry);
     }
 
     void NewSheet(object s, RoutedEventArgs e) => EditFile(null);
     void EditSheet(object s, RoutedEventArgs e) { if (current is not null) EditFile(current.Path); }
 
-    void EditFile(string? path)
+    /// <param name="searched">The song being looked up in the browser, whose sheet is saved once copied.</param>
+    void EditFile(string? path, string? searched = null)
     {
         CommitFocusedField();
         SaveSpeed();
         SheetEditor? editor = null;
         Try(() => editor = new(settings.Folder, path) { Owner = this, Topmost = Topmost }, "Couldn't open the sheet");
         if (editor is null) return;
+        if (searched is not null) editor.WaitForCopy(searched);
         StyleTitleBar(editor);
         if (editor.ShowDialog() != true) return;
-        current = null; // Force a reload even when the same song is still selected.
-        Open(editor.SavedPath!);
+        current = null; // The old text is out of date, so nothing should be saved from it.
+        Open(editor.SavedPath!, path is null ? [editor.SavedPath!] : []);
     }
 
     // ---- song settings ----
@@ -440,7 +406,7 @@ public partial class MainWindow : Window
     PlaySettings CurrentSettings(bool newSeed = false) => new(
         UnitSeconds: current?.IsMidi == true ? 1 : prefs.SlotSeconds,
         Speed: Speed.Value / 100, Hold: settings.Hold, Feel: settings.Feel, Mistakes: settings.Mistakes,
-        Transpose: prefs.Transpose, Seed: newSeed ? Random.Shared.Next() : player.Settings.Seed);
+        Transpose: prefs.Transpose, Seed: newSeed ? Random.Shared.Next() : player.Settings.Seed, Expressive: settings.Expressive);
 
     // ---- app settings ----
     void ShowSettings()
@@ -451,7 +417,9 @@ public partial class MainWindow : Window
         CountIn.Value = settings.CountIn;
         ShiftHold.Value = settings.ShiftMs;
         FocusBox.IsChecked = settings.RequireFocus;
+        ExpressiveBox.IsChecked = settings.Expressive;
         (settings.SendKeys ? KeysMode : ListenMode).IsChecked = true;
+        ShowOutputRow();
         ShowSettingText();
         ShowToggles();
     }
@@ -480,7 +448,7 @@ public partial class MainWindow : Window
         PinButton.SetResourceReference(ForegroundProperty, settings.OnTop ? "AccentText" : "Text");
         RepeatButton.Content = settings.Repeat == RepeatMode.One ? "\uE8ED" : "\uE8EE";
         RepeatButton.SetResourceReference(ForegroundProperty, settings.Repeat == RepeatMode.Off ? "Muted" : "AccentText");
-        RepeatButton.ToolTip = settings.Repeat switch { RepeatMode.One => "Repeating this song", RepeatMode.All => "Playing all songs", _ => "Repeat is off" };
+        RepeatButton.ToolTip = settings.Repeat switch { RepeatMode.One => "Repeating this song", RepeatMode.All => "Repeating the whole list", _ => "Repeat is off" };
         player?.RepeatSong = settings.Repeat == RepeatMode.One;
     }
 
@@ -493,6 +461,12 @@ public partial class MainWindow : Window
         ShowSettingText();
         player.Apply(CurrentSettings());
         Redraw();
+    }
+
+    void ExpressiveChanged(object s, RoutedEventArgs e)
+    {
+        settings.Expressive = ExpressiveBox.IsChecked == true;
+        player.Apply(CurrentSettings());
     }
 
     void WindowSettingChanged(object s, RoutedEventArgs e)
@@ -544,7 +518,31 @@ public partial class MainWindow : Window
         if (loading) return;
         settings.SendKeys = KeysMode.IsChecked == true;
         if (player.State is not (PlayState.Stopped or PlayState.Paused)) player.Pause();
+        if (!settings.SendKeys) synth.Open();
         player.SetOutput(settings.SendKeys ? keyboard : synth);
+        ShowOutputRow();
+    }
+
+    void ShowOutputRow()
+    {
+        SoundRow.Visibility = settings.SendKeys ? Visibility.Collapsed : Visibility.Visible;
+        TargetRow.Visibility = settings.SendKeys ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>A song that is playing waits for the new piano and carries on.</summary>
+    void SoundChanged(object s, SelectionChangedEventArgs e)
+    {
+        if (loading) return;
+        settings.Sound = (string)Sound.SelectedItem;
+        var old = synth;
+        synth = Pianos.Create(settings.Sound);
+        message = null;
+        if (!settings.SendKeys)
+        {
+            synth.Open();
+            player.SetOutput(synth);
+        }
+        old.Dispose();
     }
 
     // ---- transport ----
@@ -579,19 +577,25 @@ public partial class MainWindow : Window
 
     void Step(int by)
     {
-        var list = view.Cast<SongEntry>().ToList();
+        var list = SongsOf(playingFrom);
         if (list.Count == 0) return;
         bool playing = player.State is PlayState.Playing or PlayState.Waiting or PlayState.CountIn;
         int at = current is null ? -1 : list.IndexOf(current);
-        Songs.SelectedItem = list[((at < 0 ? 0 : at + by) + list.Count) % list.Count];
-        Songs.ScrollIntoView(Songs.SelectedItem);
+        var next = list[((at < 0 ? 0 : at + by) + list.Count) % list.Count];
+        LoadSong(next);
+        ShowList();
+        if (shown.Contains(next)) Songs.ScrollIntoView(next);
         if (playing) player.Play();
     }
 
     void OnFinished()
     {
         // The user may have started something else before this message arrived.
-        if (settings.Repeat != RepeatMode.All || player.State != PlayState.Stopped) return;
+        if (player.State != PlayState.Stopped || current is null) return;
+        // A playlist plays through on its own. The whole library only does so when repeat is on.
+        var list = SongsOf(playingFrom);
+        bool more = playingFrom != Source.All && list.IndexOf(current) is >= 0 and var at && at < list.Count - 1;
+        if (settings.Repeat != RepeatMode.All && !more) return;
         Step(1);
         player.Play();
     }

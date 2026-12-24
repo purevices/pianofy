@@ -32,11 +32,14 @@ public sealed partial record PastedSheet(string Sheet, string? Length, string? B
     public static PastedSheet? Read(string text)
     {
         if (SheetParser.ReadMeta(text).Count > 0) return null;
+        string clean = SheetParser.WithoutLegend(text, out string? title);
+        bool legend = clean.Length < text.Replace("\r\n", "\n").Length;
+        if (legend) text = clean;
         // A song page has its details, then the notes, then buttons and tags.
         var page = SongPage().Match(text);
         if (page.Success && PageButtons().Match(text, page.Index) is { Success: true } buttons) text = text[..buttons.Index];
         var found = Details().Matches(text);
-        if (found.Count == 0) return null;
+        if (found.Count == 0) return legend ? new(Tidy(text), null, null, null, title) : null;
 
         string? Value(string name) => found.Select(m => m.Groups[name]).FirstOrDefault(g => g.Success)?.Value;
 
@@ -51,7 +54,7 @@ public sealed partial record PastedSheet(string Sheet, string? Length, string? B
 
         var names = Lines(rest).Take(2).ToArray();
         return new(Tidy(sheet), Value("length"), Value("bpm"),
-            Value("transpose")?.Replace('\u2212', '-'), names.Length == 0 ? null : string.Join(" - ", names));
+            Value("transpose")?.Replace('\u2212', '-'), names.Length == 0 ? title : string.Join(" - ", names));
     }
 
     /// <summary>Drops page words and extra blank lines, but keeps one blank line: it is a pause.</summary>
@@ -59,6 +62,16 @@ public sealed partial record PastedSheet(string Sheet, string? Length, string? B
     {
         string text = string.Join('\n', sheet.Split('\n').Select(l => l.Trim()).Where(l => !Difficulty().IsMatch(l))).Trim();
         return Regex.Replace(text, "\n{3,}", "\n\n").Replace("\n", Environment.NewLine);
+    }
+
+    /// <summary>Tells copied notes from ordinary text, whose letters are nearly all piano keys too.</summary>
+    public static bool LooksLikeSheet(string text)
+    {
+        string sheet = Read(text)?.Sheet ?? SheetParser.Body(text);
+        var song = SheetParser.Parse("", "", sheet, false);
+        if (song.Notes.Length < 16 || song.Skipped * 20 > song.Notes.Length) return false;
+        var words = sheet.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return sheet.Count(c => c == '[') >= 3 || words.Average(w => w.Length) < 2.5;
     }
 
     static bool IsSheet(string text) => text.Contains('[') || text.Contains('|');

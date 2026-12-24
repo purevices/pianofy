@@ -46,8 +46,8 @@ sealed class KeyboardOutput : IOutput
     }
 }
 
-/// <summary>Plays notes through the synthesiser built into Windows, so songs can be previewed.</summary>
-sealed class SynthOutput : IOutput, IDisposable
+/// <summary>Plays notes through the synthesiser built into Windows.</summary>
+sealed class SynthOutput : IPiano
 {
     Task<nint>? opening;
 
@@ -69,8 +69,16 @@ sealed class SynthOutput : IOutput, IDisposable
 
     public void Press(IReadOnlyList<int> pitches)
     {
-        foreach (int p in pitches) Native.midiOutShortMsg(opening!.Result, 0x90u | (uint)p << 8 | 92u << 16);
+        Press(pitches, [.. pitches.Select(_ => Expression.Even)]);
     }
+
+    public void Press(IReadOnlyList<int> pitches, IReadOnlyList<int> velocities)
+    {
+        for (int i = 0; i < pitches.Count; i++)
+            Native.midiOutShortMsg(opening!.Result, 0x90u | (uint)pitches[i] << 8 | (uint)velocities[i] << 16);
+    }
+
+    public void Pedal(bool down) => Native.midiOutShortMsg(opening!.Result, 0xB0u | 64u << 8 | (down ? 127u : 0) << 16);
 
     public void Release(IReadOnlyList<int> pitches)
     {

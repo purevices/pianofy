@@ -1,10 +1,15 @@
 namespace Pianofy.Engine;
 
 /// <summary>One note. Start and Length are in song units: slots for text sheets, seconds for MIDI.</summary>
-public readonly record struct Note(double Start, double Length, int Pitch);
+/// <param name="Velocity">How hard it is played, 1 to 127, or 0 when the song doesn't say.</param>
+public readonly record struct Note(double Start, double Length, int Pitch, int Velocity = 0);
 
 /// <param name="ChangesTempo">A text sheet with #BPM lines, so its slots are not all the same length.</param>
-public sealed record Song(string Title, string Path, bool IsMidi, Note[] Notes, double Length, int Skipped, bool ChangesTempo = false);
+public sealed record Song(string Title, string Path, bool IsMidi, Note[] Notes, double Length, int Skipped, bool ChangesTempo = false)
+{
+    /// <summary>The sustain pedal as recorded in a MIDI file. Empty if it has none.</summary>
+    public PedalMove[] Pedal { get; init; } = [];
+}
 
 /// <summary>The 61-key Virtual Piano layout, C2 to C7.</summary>
 public static class PianoLayout

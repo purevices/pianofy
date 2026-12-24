@@ -10,6 +10,10 @@ public interface IOutput
     bool Ready { get; }
     void Press(IReadOnlyList<int> pitches);
     void Release(IReadOnlyList<int> pitches);
+    /// <summary>Velocities are 1 to 127. Outputs that can only press keys ignore them.</summary>
+    void Press(IReadOnlyList<int> pitches, IReadOnlyList<int> velocities) => Press(pitches);
+    /// <summary>The sustain pedal.</summary>
+    void Pedal(bool down) { }
 }
 
 /// <summary>
@@ -21,7 +25,8 @@ public sealed class Player : IDisposable
     readonly Lock gate = new();
     readonly AutoResetEvent wake = new(false);
     readonly Dictionary<char, (int Pitch, double Release)> held = [];
-    readonly List<int> batch = [];
+    readonly List<int> batch = [], velocities = [];
+    bool pedal;
     Thread? thread;
     volatile bool disposed;
 
@@ -154,7 +159,7 @@ public sealed class Player : IDisposable
             try { Advance(elapsed); }
             catch (Exception e)
             {
-                lock (gate) { state = PlayState.Paused; held.Clear(); }
+                lock (gate) { state = PlayState.Paused; held.Clear(); batch.Clear(); velocities.Clear(); pedal = false; }
                 Failed?.Invoke(e);
             }
         }
@@ -187,6 +192,7 @@ public sealed class Player : IDisposable
             bool atEnd = to >= end;
             if (atEnd) to = end;
 
+            SetPedal(Schedule.PedalAt(to));
             ReleaseDue(to);
             // Hits exactly on the end belong to the next pass of a loop.
             while (index < Schedule.Hits.Count &&
@@ -216,13 +222,15 @@ public sealed class Player : IDisposable
         }
         held[key] = (hit.Pitch, hit.Release);
         batch.Add(hit.Pitch);
+        velocities.Add(hit.Velocity);
     }
 
     void Flush()
     {
         if (batch.Count == 0) return;
-        output.Press(batch);
+        output.Press(batch, velocities);
         batch.Clear();
+        velocities.Clear();
     }
 
     void ReleaseDue(double time)
@@ -233,8 +241,16 @@ public sealed class Player : IDisposable
         output.Release([.. due.Select(h => h.Value.Pitch)]);
     }
 
+    void SetPedal(bool down)
+    {
+        if (pedal == down) return;
+        pedal = down;
+        output.Pedal(down);
+    }
+
     void ReleaseAll()
     {
+        SetPedal(false);
         if (held.Count == 0) return;
         int[] pitches = [.. held.Values.Select(h => h.Pitch)];
         held.Clear();

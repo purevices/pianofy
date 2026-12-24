@@ -11,6 +11,12 @@
     <Version>1.0.0</Version>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="MeltySynth" Version="2.4.1" />
+    <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
+    <!-- Too big for GitHub: run sounds\get-sounds.ps1 first. Without them only the Windows sound is offered. -->
+    <None Include="..\..\sounds\*.sf2;..\..\sounds\CREDITS.txt" Link="Sounds\%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+  <ItemGroup>
     <Resource Include="pianofy.ico" />
     <EmbeddedResource Include="Sheets\*.txt" LogicalName="Sheets/%(Filename)%(Extension)" />
   </ItemGroup>

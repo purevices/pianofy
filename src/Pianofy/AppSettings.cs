@@ -43,11 +43,15 @@ public sealed class AppSettings
     public string Folder { get; set; } = DefaultFolder;
     public string? LastSong { get; set; }
     public HashSet<string> Favorites { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<Playlist> Playlists { get; set; } = [];
     public Dictionary<string, MidiPrefs> Midi { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public double Feel { get; set; } = 0.25;
     public double Mistakes { get; set; }
     public double Hold { get; set; } = 0.9;
+    public bool Expressive { get; set; } = true;
     public bool SendKeys { get; set; }
+    /// <summary>The chosen piano, or null for the best one there is.</summary>
+    public string? Sound { get; set; }
     public string? TargetTitle { get; set; }
     public string? TargetProcess { get; set; }
     public bool RequireFocus { get; set; } = true;

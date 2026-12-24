@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Interop;
 using Pianofy.Engine;
 
 namespace Pianofy;
@@ -28,6 +29,43 @@ public partial class SheetEditor : Window
             Body.Text = SheetParser.Body(File.ReadAllText(path));
         }
         Changed(this, null);
+    }
+
+    /// <summary>Saves the song once its notes are copied anywhere.</summary>
+    public void WaitForCopy(string title)
+    {
+        NameBox.Text = string.Concat(title.Split(Path.GetInvalidFileNameChars()));
+        Title = "Copy the sheet in your browser";
+        Info.Text = "Waiting. Copy the notes in your browser and this saves itself.";
+
+        // The clipboard is only read while this window is open and waiting.
+        nint handle = new WindowInteropHelper(this).EnsureHandle();
+        HwndSource.FromHwnd(handle)!.AddHook(OnMessage);
+        Native.AddClipboardFormatListener(handle);
+        Closed += (_, _) => Native.RemoveClipboardFormatListener(handle);
+    }
+
+    nint OnMessage(nint window, int msg, nint wParam, nint lParam, ref bool handled)
+    {
+        // Let the browser finish with the clipboard first.
+        if (msg == 0x031D) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+        {
+            string text;
+            try { text = Clipboard.GetText(); }
+            catch (System.Runtime.InteropServices.COMException) { Info.Text = "Couldn't read what you copied. Copy it again."; return; }
+            Copied(text);
+        });
+        return 0;
+    }
+
+    void Copied(string text)
+    {
+        // Copying from inside this window, or anything that is not notes, is left alone.
+        if (!IsVisible || IsActive || Body.Text.Length > 0 || !PastedSheet.LooksLikeSheet(text)) return;
+        Body.Text = text;
+        System.Media.SystemSounds.Asterisk.Play();
+        Save(this, new());
+        if (SavedPath is null) Activate();
     }
 
     void Changed(object sender, RoutedEventArgs? e)

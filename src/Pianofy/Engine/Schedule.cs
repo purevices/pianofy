@@ -3,23 +3,32 @@ namespace Pianofy.Engine;
 /// <param name="UnitSeconds">Seconds per song unit at normal speed.</param>
 /// <param name="Feel">0 is exact, 1 is loose. Moves notes around the beat without changing the song's length.</param>
 /// <param name="Mistakes">0 is none, 1 is a clumsy player.</param>
+/// <param name="Expressive">Soft and loud notes and the sustain pedal, for outputs that can play them.</param>
 public sealed record PlaySettings(
     double UnitSeconds = 1, double Speed = 1, double Hold = 0.9,
-    double Feel = 0, double Mistakes = 0, int Transpose = 0, int Seed = 1)
+    double Feel = 0, double Mistakes = 0, int Transpose = 0, int Seed = 1, bool Expressive = true)
 {
     public double UnitsPerSecond => Speed / UnitSeconds;
 }
 
 /// <summary>A key press, in song units.</summary>
-public readonly record struct Hit(double Time, double Release, int Pitch);
+public readonly record struct Hit(double Time, double Release, int Pitch, int Velocity = Expression.Even);
 
 public sealed class Schedule
 {
-    public static readonly Schedule Empty = new([], 0);
+    public static readonly Schedule Empty = new([], [], 0);
     public IReadOnlyList<Hit> Hits { get; }
+    public IReadOnlyList<PedalMove> Pedal { get; }
     public double LongestHit { get; }
 
-    Schedule(Hit[] hits, double longest) { Hits = hits; LongestHit = longest; }
+    Schedule(Hit[] hits, PedalMove[] pedal, double longest) { Hits = hits; Pedal = pedal; LongestHit = longest; }
+
+    public bool PedalAt(double time)
+    {
+        int lo = 0, hi = Pedal.Count;
+        while (lo < hi) { int mid = (lo + hi) / 2; if (Pedal[mid].Time <= time) lo = mid + 1; else hi = mid; }
+        return lo > 0 && Pedal[lo - 1].Down;
+    }
 
     /// <summary>Index of the first hit at or after a time.</summary>
     public int IndexAt(double time)
@@ -59,7 +68,7 @@ public sealed class Schedule
 
                 double time = Math.Max(0, start + offset + roll);
                 double hold = Math.Max(ordered[i].Length * s.Hold * holdJitter, 0.02 * perSecond);
-                hits.Add(new(time, time + hold, PianoLayout.Fold(pitch)));
+                hits.Add(new(time, time + hold, PianoLayout.Fold(pitch), s.Expressive && ordered[i].Velocity > 0 ? ordered[i].Velocity : Expression.Even));
             }
             previous = start;
         }
@@ -78,7 +87,10 @@ public sealed class Schedule
             next[key] = h.Time;
             longest = Math.Max(longest, sorted[i].Release - h.Time);
         }
-        return new(sorted, longest);
+        if (!s.Expressive) return new(sorted, [], longest);
+        if (!Expression.HasLoudness(song)) Expression.Shape(sorted, perSecond, s.Seed);
+        // A MIDI file already says how long each note rings, so only sheets get a pedal of our own.
+        return new(sorted, song.IsMidi ? song.Pedal : Expression.Pedal(sorted, perSecond), longest);
     }
 
     static double Gaussian(Random r) =>
