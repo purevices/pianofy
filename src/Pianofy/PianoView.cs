@@ -5,15 +5,15 @@ using Pianofy.Engine;
 
 namespace Pianofy;
 
-/// <summary>Falling notes above a 61-key keyboard. Ivory notes are plain keys, red notes need Shift.</summary>
+/// <summary>Falling notes above a 61-key keyboard. White notes are plain keys, grey notes need Shift.</summary>
 public sealed class PianoView : FrameworkElement
 {
     const double SecondsVisible = 3;
-    static readonly Brush Lacquer = Solid(0x0D, 0x0E, 0x10), Lane = Solid(0x15, 0x17, 0x1A), Rule = Solid(0x26, 0x29, 0x2D);
-    static readonly Brush Ivory = Solid(0xEC, 0xE9, 0xE1), Ebony = Solid(0x1A, 0x1B, 0x1E), Felt = Solid(0xE0, 0x3A, 0x40);
-    static readonly Brush Ink = Solid(0x4A, 0x4B, 0x4F), White = Solid(0xFF, 0xFF, 0xFF), Pressed = Solid(0xF2, 0x8B, 0x8B);
-    static readonly Pen Edge = Frozen(new Pen(Solid(0x9A, 0x97, 0x90), 1)), Beat = Frozen(new Pen(Rule, 1));
-    static readonly Typeface Face = new(new FontFamily("Segoe UI Variable Text, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+    static readonly Brush Roll = Solid(0x0A, 0x0A, 0x0B), Lane = Solid(0x10, 0x10, 0x12);
+    static readonly Brush WhiteKey = Solid(0x27, 0x27, 0x2B), BlackKey = Solid(0x0A, 0x0A, 0x0B), Letter = Solid(0xA1, 0xA1, 0xAA);
+    static readonly Brush Plain = Solid(0xFA, 0xFA, 0xFA), Shifted = Solid(0x8E, 0x8E, 0x98), Ink = Solid(0x0A, 0x0A, 0x0B);
+    static readonly Pen Edge = Frozen(new Pen(Roll, 1)), Rim = Frozen(new Pen(Solid(0x3A, 0x3A, 0x40), 1)), Beat = Frozen(new Pen(Solid(0x1C, 0x1C, 0x1F), 1));
+    static readonly Typeface Face = new(new FontFamily(new Uri("pack://application:,,,/Pianofy;component/"), "./Fonts/#Geist Mono, Consolas"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
 
     readonly Dictionary<(char, double, Brush), FormattedText> glyphs = [];
     public Player? Player { get; set; }
@@ -44,7 +44,7 @@ public sealed class PianoView : FrameworkElement
         if (width < 100 || height < 60) return;
         double keys = Math.Clamp(width / 36 * 4, 56, 112), roll = Math.Max(0, height - keys);
         dc.PushClip(new RectangleGeometry(new(0, 0, width, height)));
-        dc.DrawRectangle(Lacquer, null, new(0, 0, width, height));
+        dc.DrawRectangle(Roll, null, new(0, 0, width, height));
 
         // Faint lanes under the sharps carry the keyboard's pattern up the roll.
         for (int p = PianoLayout.Low; p <= PianoLayout.High; p++)
@@ -77,10 +77,10 @@ public sealed class PianoView : FrameworkElement
                 var key = KeyRect(h.Pitch, width, 0, 1);
                 double bottom = roll - (h.Time - now) * scale, noteHeight = Math.Max(5, (h.Release - h.Time) * scale - 2);
                 var r = new Rect(key.X + 1.5, bottom - noteHeight, key.Width - 3, noteHeight);
-                dc.DrawRoundedRectangle(sharp ? Felt : Ivory, null, r, 3, 3);
+                dc.DrawRoundedRectangle(sharp ? Shifted : Plain, null, r, 4, 4);
                 double size = Math.Min(12, key.Width * 0.62);
-                if (noteHeight > size + 5 && size >= 8)
-                    Glyph(dc, PianoLayout.KeyFor(h.Pitch), size, sharp ? White : Ink, r.X + r.Width / 2, r.Bottom - size * 0.75 - 2);
+                if (noteHeight > size + 2 && size >= 8)
+                    Glyph(dc, PianoLayout.KeyFor(h.Pitch), size, Ink, r.X + r.Width / 2, noteHeight < size * 2 ? r.Y + noteHeight / 2 : r.Bottom - size * 0.75 - 2);
             }
             dc.Pop();
         }
@@ -89,8 +89,7 @@ public sealed class PianoView : FrameworkElement
             if (!PianoLayout.IsSharp(p)) DrawKey(dc, p, down.Contains(p), width, roll, keys);
         for (int p = PianoLayout.Low; p <= PianoLayout.High; p++)
             if (PianoLayout.IsSharp(p)) DrawKey(dc, p, down.Contains(p), width, roll, keys);
-        // The strip of red felt that sits behind a real piano's keys.
-        dc.DrawRectangle(Felt, null, new(0, roll - 1, width, 3));
+        dc.DrawRectangle(Plain, null, new(0, roll - 1, width, 1));
         dc.Pop();
     }
 
@@ -101,13 +100,13 @@ public sealed class PianoView : FrameworkElement
         double size = Math.Min(13, r.Width * (sharp ? 0.7 : 0.55));
         if (sharp)
         {
-            dc.DrawRoundedRectangle(down ? Felt : Ebony, null, r, 2, 2);
-            if (size >= 8) Glyph(dc, PianoLayout.KeyFor(pitch), size, White, r.X + r.Width / 2, r.Bottom - size);
+            dc.DrawRoundedRectangle(down ? Plain : BlackKey, down ? null : Rim, r, 3, 3);
+            if (size >= 8) Glyph(dc, PianoLayout.KeyFor(pitch), size, down ? Ink : Letter, r.X + r.Width / 2, r.Bottom - size);
         }
         else
         {
-            dc.DrawRectangle(down ? Pressed : Ivory, Edge, r);
-            if (size >= 8) Glyph(dc, PianoLayout.KeyFor(pitch), size, Ink, r.X + r.Width / 2, r.Bottom - size);
+            dc.DrawRoundedRectangle(down ? Plain : WhiteKey, Edge, r, 4, 4);
+            if (size >= 8) Glyph(dc, PianoLayout.KeyFor(pitch), size, down ? Ink : Letter, r.X + r.Width / 2, r.Bottom - size);
         }
     }
 

@@ -8,7 +8,7 @@
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <ApplicationIcon>pianofy.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="MeltySynth" Version="2.4.1" />
@@ -17,7 +17,7 @@
     <None Include="..\..\sounds\*.sf2;..\..\sounds\CREDITS.txt" Link="Sounds\%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <ItemGroup>
-    <Resource Include="pianofy.ico" />
+    <Resource Include="pianofy.ico;Fonts\*.ttf" />
     <EmbeddedResource Include="Sheets\*.txt" LogicalName="Sheets/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

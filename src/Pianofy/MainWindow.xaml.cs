@@ -94,7 +94,7 @@ public partial class MainWindow : Window
     }
 
     void StyleTitleBar(Window w) => Native.StyleTitleBar(new WindowInteropHelper(w).EnsureHandle(), settings.Dark,
-        ((SolidColorBrush)Application.Current.Resources["Surface"]).Color);
+        ((SolidColorBrush)w.Background).Color);
 
     void FlipTheme(object s, RoutedEventArgs e)
     {
@@ -115,9 +115,10 @@ public partial class MainWindow : Window
         CommitFocusedField();
         mini = !mini;
         var full = mini ? Visibility.Collapsed : Visibility.Visible;
-        LibraryPane.Visibility = HeaderButtons.Visibility = RollArea.Visibility = Controls.Visibility = RightTools.Visibility = NoteBox.Visibility = full;
+        Toolbar.Visibility = StatusBar.Visibility = LibraryPane.Visibility = HeaderButtons.Visibility = RollArea.Visibility = Controls.Visibility = RightTools.Visibility = NoteBox.Visibility = full;
         RollRow.Height = mini ? new(0) : new(1, GridUnitType.Star);
-        SongTitle.FontSize = mini ? 16 : 24;
+        PlayerCard.Margin = mini ? new(0, 10, 0, 10) : new(0);
+        SongTitle.FontSize = mini ? 15 : 18;
         if (mini)
         {
             if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
@@ -132,7 +133,7 @@ public partial class MainWindow : Window
             SizeToContent = SizeToContent.Manual;
             ResizeMode = ResizeMode.CanResize;
             (Left, Top, Width, Height) = (fullBounds.X, fullBounds.Y, fullBounds.Width, fullBounds.Height);
-            (MinWidth, MinHeight) = (980, 640);
+            (MinWidth, MinHeight) = (1090, 680);
         }
         ShowToggles();
     }
@@ -445,11 +446,17 @@ public partial class MainWindow : Window
         MiniButton.Content = mini ? "\uE740" : "\uE73F";
         MiniButton.ToolTip = mini ? "Full window" : "Mini player";
         AutomationProperties.SetName(MiniButton, mini ? "Full window" : "Mini player");
-        PinButton.SetResourceReference(ForegroundProperty, settings.OnTop ? "AccentText" : "Text");
+        Light(PinButton, settings.OnTop);
         RepeatButton.Content = settings.Repeat == RepeatMode.One ? "\uE8ED" : "\uE8EE";
-        RepeatButton.SetResourceReference(ForegroundProperty, settings.Repeat == RepeatMode.Off ? "Muted" : "AccentText");
+        Light(RepeatButton, settings.Repeat != RepeatMode.Off);
         RepeatButton.ToolTip = settings.Repeat switch { RepeatMode.One => "Repeating this song", RepeatMode.All => "Repeating the whole list", _ => "Repeat is off" };
         player?.RepeatSong = settings.Repeat == RepeatMode.One;
+    }
+
+    static void Light(Button button, bool on)
+    {
+        button.SetResourceReference(ForegroundProperty, on ? "Text" : "Muted");
+        if (on) button.SetResourceReference(BackgroundProperty, "Wash"); else button.ClearValue(BackgroundProperty);
     }
 
     void PlaySettingChanged(object s, RoutedPropertyChangedEventArgs<double> e)
@@ -694,8 +701,7 @@ public partial class MainWindow : Window
     {
         foreach (var (name, get, _, _) in Shortcuts)
         {
-            var button = new Button { Content = get().ToString(), MinWidth = 88 };
-            button.SetResourceReference(BackgroundProperty, "Hover");
+            var button = new Button { Content = get().ToString(), MinWidth = 88, Height = 30, FontSize = 12 };
             AutomationProperties.SetName(button, name + " shortcut");
             button.Click += (_, _) => { StopCapture(); UnregisterShortcuts(); capturing = button; button.Content = "Press keys"; };
             button.PreviewKeyDown += CaptureShortcut;
@@ -706,7 +712,10 @@ public partial class MainWindow : Window
             row.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
             ShortcutRows.Children.Add(row);
         }
+        ShowHints();
     }
+
+    void ShowHints() => Hints.ItemsSource = Shortcuts.Take(4).Select(s => new { s.Name, Key = s.Get().ToString() }).ToList();
 
     void CaptureShortcut(object s, KeyEventArgs e)
     {
@@ -722,6 +731,7 @@ public partial class MainWindow : Window
         if (Shortcuts.Where((_, i) => i != index).Any(x => x.Get() == shortcut)) { ShortcutInfo.Text = $"{shortcut} is already used here."; return; }
         Shortcuts[index].Set(shortcut);
         ShortcutInfo.Text = "Saved.";
+        ShowHints();
         shownState = (PlayState)(-1);
         StopCapture();
     }
@@ -759,6 +769,13 @@ public partial class MainWindow : Window
 
     void OnPreviewKey(object s, KeyEventArgs e)
     {
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && !mini)
+        {
+            Search.Focus();
+            Search.SelectAll();
+            e.Handled = true;
+            return;
+        }
         if (e.Key != Key.Space || Keyboard.FocusedElement is TextBoxBase or ButtonBase or ComboBox) return;
         TogglePlay();
         e.Handled = true;

@@ -31,6 +31,10 @@ SOFTWARE.
 
 See [sounds/CREDITS.txt](sounds/CREDITS.txt).
 
+## Fonts
+
+[Inter](https://github.com/rsms/inter), Copyright (c) 2016 The Inter Project Authors, and [Geist Mono](https://github.com/vercel/geist-font), Copyright 2026 The Geist Project Authors, are built into the app under the SIL Open Font License 1.1: [Inter](src/Pianofy/Fonts/Inter-OFL.txt), [Geist Mono](src/Pianofy/Fonts/GeistMono-OFL.txt).
+
 ## Libraries
 
 ### [MeltySynth](https://github.com/sinshu/meltysynth)

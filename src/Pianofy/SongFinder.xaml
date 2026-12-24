@@ -4,7 +4,7 @@
         FontFamily="{StaticResource Ui}" FontSize="13" UseLayoutRounding="True">
   <StackPanel Margin="20">
     <DockPanel>
-      <Button DockPanel.Dock="Right" Content="Search" IsDefault="True" Margin="8,0,0,0" Click="Search"/>
+      <Button DockPanel.Dock="Right" Content="Search" IsDefault="True" Style="{StaticResource Primary}" Margin="8,0,0,0" Click="Search"/>
       <TextBox x:Name="SongBox" Tag="Song and artist" AutomationProperties.Name="Song and artist"/>
     </DockPanel>
     <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,12,0,0"

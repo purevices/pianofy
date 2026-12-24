@@ -5,7 +5,7 @@
   <StackPanel Margin="20">
     <TextBox x:Name="NameBox" Tag="Playlist name" MaxLength="80" AutomationProperties.Name="Playlist name"/>
     <DockPanel Margin="0,16,0,0">
-      <Button x:Name="OkButton" DockPanel.Dock="Right" IsDefault="True" Background="{DynamicResource Accent}" Foreground="White" Margin="8,0,0,0" Click="Accept"/>
+      <Button x:Name="OkButton" DockPanel.Dock="Right" IsDefault="True" Style="{StaticResource Primary}" Margin="8,0,0,0" Click="Accept"/>
       <Button DockPanel.Dock="Right" Content="Cancel" IsCancel="True"/>
       <TextBlock x:Name="Info" Style="{StaticResource Label}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
     </DockPanel>

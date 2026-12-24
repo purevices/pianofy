@@ -7,9 +7,13 @@ public partial class App : Application
 {
     static readonly (string Name, uint Dark, uint Light)[] Palette =
     [
-        ("Back", 0x131416, 0xF1F2F3), ("Surface", 0x1B1D20, 0xFFFFFF), ("Raised", 0x282B2F, 0xE4E6E8),
-        ("Hover", 0x33373C, 0xD7DADD), ("Text", 0xF1F0EC, 0x191B1E), ("Muted", 0xA2A5AB, 0x5A5F66),
-        ("Accent", 0xD9363C, 0xC4262E), ("AccentText", 0xFF7F82, 0xB01E26),
+        ("Back", 0xFF0A0A0B, 0xFFF3F3F5), ("Surface", 0xFF111113, 0xFFFFFFFF), ("Inset", 0xFF0A0A0B, 0xFFF8F8F9),
+        ("Raised", 0xFF18181B, 0xFFEFEFF2), ("Float", 0xFF1A1A1D, 0xFFFFFFFF), ("Hover", 0xFF36363B, 0xFFC6C6CE),
+        ("Text", 0xFFEDEDEF, 0xFF141416), ("Muted", 0xFFA1A1AA, 0xFF5E5E66),
+        ("Accent", 0xFFFAFAFA, 0xFF151517), ("OnAccent", 0xFF0A0A0B, 0xFFFFFFFF),
+        // See-through, so they sit on any of the surfaces above.
+        ("Wash", 0x14FFFFFF, 0x120C0C0F), ("Track", 0x26FFFFFF, 0x2E0C0C0F),
+        ("Line", 0x1FFFFFFF, 0x290C0C0F), ("Hairline", 0x12FFFFFF, 0x1A0C0C0F),
     ];
 
     public static void UseTheme(bool dark)
@@ -17,7 +21,7 @@ public partial class App : Application
         foreach (var (name, d, l) in Palette)
         {
             uint c = dark ? d : l;
-            var brush = new SolidColorBrush(Color.FromRgb((byte)(c >> 16), (byte)(c >> 8), (byte)c));
+            var brush = new SolidColorBrush(Color.FromArgb((byte)(c >> 24), (byte)(c >> 16), (byte)(c >> 8), (byte)c));
             brush.Freeze();
             Current.Resources[name] = brush;
         }

@@ -1,1 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#131416"/><path d="M12 13h7v23h4v15H12zM41 36h4V13h7v38H41z" fill="#f3f1eb"/><path d="M28 13h8v23h3v15H25V36h3z" fill="#d9363c"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2A2A2E"/>
+      <stop offset="0.55" stop-color="#111113"/>
+      <stop offset="1" stop-color="#08080A"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.47" r="0.42">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.09"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="0.35" stop-color="#FFFFFF" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="232" fill="url(#tile)"/>
+  <rect width="1024" height="1024" rx="232" fill="url(#glow)"/>
+  <rect x="3" y="3" width="1018" height="1018" rx="229" fill="none" stroke="url(#edge)" stroke-width="6"/>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path d="M248 268V756H340V644H248ZM512 268V644H466V756H558V644H512ZM776 268V756H684V644H776Z" fill="#FAFAFA" stroke="#FAFAFA" stroke-width="96"/>
+    <path d="M380 266V514M644 266V514" stroke="#FFFFFF" stroke-opacity="0.25" stroke-width="92"/>
+  </g>
+</svg>

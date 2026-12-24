@@ -53,7 +53,7 @@ public sealed class SeekBar : FrameworkElement
         for (int i = 0; i < count; i++)
         {
             double bar = 3 + bars[i] * (h - 5);
-            dc.DrawRectangle((i + 0.5) * step <= at ? Fill : Track, null, new(i * step, h - bar, step - 2, bar));
+            dc.DrawRoundedRectangle((i + 0.5) * step <= at ? Fill : Track, null, new(i * step, h - bar, step - 2, bar), 1.5, 1.5);
         }
         dc.DrawRectangle(Fill, null, new(Math.Clamp(at - 1, 0, w - 2), 0, 2, h));
         if (IsKeyboardFocused) dc.DrawRectangle(null, new Pen(Fill, 1), new(0.5, 0.5, w - 1, h - 1));

@@ -7,7 +7,7 @@
 **A piano autoplayer for Windows.**<br>
 Paste a Virtual Piano sheet or drop in a MIDI file. Hear it on a recorded grand piano, or let Pianofy press the keys in your game.
 
-[![Release](https://img.shields.io/github/v/release/purevices/pianofy?style=flat-square&color=d9363c&labelColor=131416)](https://github.com/purevices/pianofy/releases/latest)
+[![Release](https://img.shields.io/github/v/release/purevices/pianofy?style=flat-square&color=27272b&labelColor=0a0a0b)](https://github.com/purevices/pianofy/releases/latest)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-131416?style=flat-square)
 ![.NET 10](https://img.shields.io/badge/.NET-10-131416?style=flat-square)
 
@@ -48,8 +48,9 @@ Paste a Virtual Piano sheet or drop in a MIDI file. Hear it on a recorded grand 
 | <kbd>F6</kbd> | Stop |
 | <kbd>F7</kbd> <kbd>F8</kbd> | Slower, faster |
 | <kbd>F9</kbd> <kbd>F10</kbd> | Previous, next song |
+| <kbd>Ctrl</kbd> <kbd>F</kbd> | Search your songs (only inside Pianofy) |
 
-You can change these in Settings.
+You can change the F keys in Settings.
 
 > [!TIP]
 > When you copy a sheet from a website, include the part that says `LENGTH: 2:44`. Pianofy sets the speed from it and keeps it out of the notes.
@@ -148,6 +149,7 @@ dotnet publish src/Pianofy -c Release -r win-x64 --self-contained false -p:Publi
 - **Electric piano:** [jRhodes3d](https://github.com/sfzinstruments/jlearman.jRhodes3d) by Jeff Learman, CC BY 4.0
 - **Classic grand piano:** Zenph Studios and [FreePats](https://freepats.zenvoid.org/Piano/), CC BY 3.0
 - **The other pianos:** Karoryfer Samples, Versilian Studios, Ivy Audio and FreePats, CC0
+- **Fonts:** [Inter](https://github.com/rsms/inter) and [Geist Mono](https://github.com/vercel/geist-font), SIL Open Font License 1.1
 - **Included sheets, and the idea:** [VP Autoplayer](https://github.com/DayLime/VP-Autoplayer), MIT
 
 Full details are in [sounds/CREDITS.txt](sounds/CREDITS.txt) and [THIRD-PARTY.md](THIRD-PARTY.md). Pianofy is not affiliated with Roblox or Virtual Piano.

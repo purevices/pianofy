@@ -38,6 +38,7 @@ public partial class MainWindow
             new(new(Favorites: true), "Favourites", "\uE734", songs.Count(s => s.Favorite)),
             .. settings.Playlists.Select(p => new SourceRow(new(p), p.Name, "\uE90B", SongsOf(new(p)).Count)),
         ];
+        SongCount.Text = songs.Count == 1 ? "1 song" : $"{songs.Count} songs";
         filling = true;
         Sources.ItemsSource = rows;
         Sources.SelectedItem = rows.Find(r => r.Source == viewing) ?? rows[0];
