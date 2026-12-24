@@ -1,6 +1,6 @@
 <Window x:Class="Pianofy.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="clr-namespace:Pianofy"
-        Title="Pianofy" Icon="pianofy.ico" Width="1240" Height="820" MinWidth="1090" MinHeight="680" WindowStartupLocation="CenterScreen"
+        Title="Pianofy" Width="1240" Height="820" MinWidth="1090" MinHeight="680" WindowStartupLocation="CenterScreen"
         Background="{DynamicResource Back}" Foreground="{DynamicResource Text}" FontFamily="{StaticResource Ui}" FontSize="13"
         UseLayoutRounding="True" AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver">
   <Window.Resources>
@@ -154,6 +154,7 @@
             <StackPanel Grid.Column="2">
               <DockPanel Margin="0,0,0,6">
                 <Button x:Name="TapButton" DockPanel.Dock="Right" Height="28" FontSize="12" Content="Tap along" ClickMode="Press" ToolTip="Play the real song and tap once for every note or chord. About 16 taps is best." Click="TapClick"/>
+                <Button x:Name="GuessButton" DockPanel.Dock="Right" Height="28" FontSize="12" Content="Guess" Margin="0,0,6,0" ToolTip="Work out a likely tempo from the notes, for 12 kinds of music." Click="GuessClick"/>
                 <TextBlock Text="Tempo" Style="{StaticResource Heading}" Margin="0" VerticalAlignment="Center"/></DockPanel>
               <DockPanel><TextBlock x:Name="SpeedText" DockPanel.Dock="Right" Style="{StaticResource Value}"/><TextBlock Text="Speed" Style="{StaticResource Label}" Width="72"/>
                 <Slider x:Name="Speed" Minimum="25" Maximum="200" Value="100" SmallChange="5" LargeChange="5" TickFrequency="5" IsSnapToTickEnabled="True" AutomationProperties.Name="Speed" ValueChanged="PlaySettingChanged"/></DockPanel>

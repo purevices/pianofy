@@ -25,6 +25,10 @@ public partial class MainWindow : Window
     string? sheetText;
     SongPrefs prefs = new();
     readonly TapTempo taps = new();
+    (double Bpm, double PerBeat, double Speed, string? Auto)? beforeGuess;
+    /// <summary>The guess menu is kept, with a function that fills in each row, because making it is the slowest part of opening it.</summary>
+    ContextMenu? guessMenu;
+    readonly List<Action<double, double>> guessRows = [];
     TargetWindow? target;
     bool loading = true, mini;
     Rect fullBounds;
@@ -100,6 +104,7 @@ public partial class MainWindow : Window
     {
         settings.Dark = !settings.Dark;
         App.UseTheme(settings.Dark);
+        guessMenu = null; // A closed menu keeps its old colours.
         StyleTitleBar(this);
         ShowToggles();
     }
@@ -161,6 +166,8 @@ public partial class MainWindow : Window
         current = null;
         sheetText = null;
         prefs = new();
+        beforeGuess = null;
+        guessMenu?.IsOpen = false; // A playlist can move on while it is open.
         message = null;
         Song? song = null;
         if (entry is not null)
@@ -171,17 +178,16 @@ public partial class MainWindow : Window
                 song = Library.Read(entry.Path, text, prefs);
                 sheetText = text;
                 current = entry;
+                bool untuned = prefs.Untuned, worked = Library.AutoTempo(song, prefs);
                 if (song.Notes.Length == 0) message = "This sheet has no notes. Use Edit to paste some in.";
                 else if (song.Skipped > 0) message = $"{song.Skipped} characters in this sheet are not piano keys and will be silent.";
+                else if (untuned && worked) message = $"Tempo set automatically: {prefs.Bpm} BPM.";
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
             {
                 message = $"Couldn't open {entry.Name}: {e.Message}";
             }
-        loading = true;
-        Speed.Value = Math.Round(prefs.Speed * 100);
-        loading = false;
-        ShowSettingText();
+        ShowSpeed();
         player.Load(song, CurrentSettings(newSeed: true));
         ShowSong();
     }
@@ -197,9 +203,12 @@ public partial class MainWindow : Window
         PlayButton.IsEnabled = StopButton.IsEnabled = LoopButton.IsEnabled = song is { Notes.Length: > 0 };
         EditButton.IsEnabled = sheet;
         SheetTempo.Visibility = song is { IsMidi: true } ? Visibility.Collapsed : Visibility.Visible;
-        SheetTempo.IsEnabled = TapButton.IsEnabled = sheet;
-        TapButton.Visibility = SheetTempo.Visibility;
+        SheetTempo.IsEnabled = TapButton.IsEnabled = GuessButton.IsEnabled = sheet;
+        TapButton.Visibility = GuessButton.Visibility = SheetTempo.Visibility;
         MidiTempo.Visibility = song is { IsMidi: true } ? Visibility.Visible : Visibility.Collapsed;
+        bool auto = sheet && prefs.Auto is not null && !song!.ChangesTempo;
+        Light(GuessButton, auto, "Text");
+        GuessButton.Content = auto ? "Auto" : "Guess";
         Bpm.Text = prefs.Bpm.ToString("0.##");
         PerBeat.Text = prefs.PerBeat.ToString("0.###");
         LengthBox.Text = song is null ? "" : Clock(song.Length * prefs.SlotSeconds);
@@ -336,8 +345,10 @@ public partial class MainWindow : Window
             bool ok = TryNumber(Bpm.Text, 1, 2000, out double bpm) & TryNumber(PerBeat.Text, 0.05, 64, out double per);
             if (ok)
             {
-                if (Bpm.Text != prefs.Bpm.ToString("0.##")) prefs.Bpm = bpm;
                 if (PerBeat.Text != prefs.PerBeat.ToString("0.###")) prefs.PerBeat = per;
+                // The real BPM of a song whose beat was only guessed: find the beat that goes with it.
+                else if (prefs.Auto is not null && player.Song is { } song && TempoGuess.Of(song) is { } guess) prefs.PerBeat = guess.PerBeatAt(bpm);
+                if (Bpm.Text != prefs.Bpm.ToString("0.##")) prefs.Bpm = bpm;
                 message = null;
                 TempoChanged();
             }
@@ -370,8 +381,85 @@ public partial class MainWindow : Window
         message = taps.Count < 16 ? $"Speed set from {taps.Count} taps. Keep going to 16 for the best result." : $"Speed set from {taps.Count} taps.";
     }
 
-    void TempoChanged()
+    /// <summary>Lists what this song's tempo would be as each kind of music.</summary>
+    void GuessClick(object s, RoutedEventArgs e)
     {
+        if (current is null || player.Song is not { IsMidi: false } song) return;
+        if (song.ChangesTempo) { message = "This sheet already sets its tempo with #BPM lines."; return; }
+        if (TempoGuess.Of(song) is not { } guess) { message = "There are too few notes here to guess from."; return; }
+
+        if (guessMenu is null)
+        {
+            guessRows.Clear();
+            guessMenu = new() { PlacementTarget = GuessButton, Placement = PlacementMode.Top, HorizontalOffset = -16 };
+            foreach (var genre in Genre.All)
+                AddRow(genre.Name, () =>
+                {
+                    var before = beforeGuess ?? (prefs.Bpm, prefs.PerBeat, Speed.Value / 100, prefs.Auto);
+                    var (bpm, perBeat) = TempoGuess.Of(player.Song!)!.Value.As(genre);
+                    SetTempo(bpm, perBeat, 1, genre.Name);
+                    beforeGuess = before;
+                    message = $"Guessed {bpm} BPM from the notes.";
+                });
+            AddRow("Undo guess", () =>
+            {
+                if (beforeGuess is var (bpm, perBeat, speed, auto)) SetTempo(bpm, perBeat, speed, auto);
+                message = null;
+            });
+        }
+        foreach (var (genre, show) in Genre.All.Zip(guessRows)) { var (bpm, perBeat) = guess.As(genre); show(bpm, perBeat); }
+        if (beforeGuess is var (oldBpm, oldPerBeat, _, _)) guessRows[^1](oldBpm, oldPerBeat);
+        ((MenuItem)guessMenu.Items[^1]!).Visibility = beforeGuess is null ? Visibility.Collapsed : Visibility.Visible;
+        guessMenu.IsOpen = true;
+
+        void AddRow(string name, Action pick)
+        {
+            var row = new DockPanel { Width = 290 };
+            var tick = new TextBlock { Width = 24, TextAlignment = TextAlignment.Right, FontFamily = (FontFamily)FindResource("Icons"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+            var (length, tempo) = (Value(48), Value(80));
+            foreach (var part in new[] { tick, length, tempo }) { DockPanel.SetDock(part, Dock.Right); row.Children.Add(part); }
+            row.Children.Add(new TextBlock { Text = name });
+            var item = new MenuItem { Header = row };
+            item.Click += (_, _) => pick();
+            guessMenu.Items.Add(item);
+            guessRows.Add((bpm, perBeat) =>
+            {
+                tick.Text = name == prefs.Auto ? "\uE73E" : "";
+                tempo.Text = $"{bpm:0.##} BPM";
+                length.Text = Clock(player.Song!.Length * 60 / (bpm * perBeat));
+                AutomationProperties.SetName(item, $"{name}, {tempo.Text}, {length.Text}");
+            });
+        }
+
+        TextBlock Value(double width)
+        {
+            var value = new TextBlock { Width = width, Style = (Style)FindResource("Value"), FontWeight = FontWeights.Normal };
+            value.SetResourceReference(ForegroundProperty, "Muted");
+            return value;
+        }
+    }
+
+    void SetTempo(double bpm, double perBeat, double speed, string? auto)
+    {
+        (prefs.Bpm, prefs.PerBeat, prefs.Speed) = (bpm, perBeat, speed);
+        ShowSpeed();
+        TempoChanged(auto);
+        ShowSong();
+    }
+
+    void ShowSpeed()
+    {
+        loading = true;
+        Speed.Value = Math.Round(prefs.Speed * 100);
+        loading = false;
+        ShowSettingText();
+    }
+
+    /// <param name="auto">The genre it was worked out for, or null if someone set it.</param>
+    void TempoChanged(string? auto = null)
+    {
+        prefs.Auto = auto;
+        beforeGuess = null;
         SavePrefs();
         if (player.Song is { ChangesTempo: true }) Reparse(); else player.Apply(CurrentSettings());
     }
@@ -384,9 +472,11 @@ public partial class MainWindow : Window
         if (loading || current is null || player.Song is not { } song) return;
         double seconds = song.Length * prefs.SlotSeconds;
         prefs.Spaced = Timing.SelectedIndex == 1;
+        beforeGuess = null;
+        message = null;
         song = Library.Read(current.Path, sheetText, prefs);
         // The rhythm changes but the song should still last as long.
-        if (seconds > 0) prefs.PerBeat = Math.Clamp(song.Length * 60 / (prefs.Bpm * seconds), 0.05, 64);
+        if (!Library.AutoTempo(song, prefs) && seconds > 0) prefs.PerBeat = Math.Clamp(song.Length * 60 / (prefs.Bpm * seconds), 0.05, 64);
         SavePrefs();
         player.Load(song, CurrentSettings());
         ShowSong();
@@ -453,9 +543,9 @@ public partial class MainWindow : Window
         player?.RepeatSong = settings.Repeat == RepeatMode.One;
     }
 
-    static void Light(Button button, bool on)
+    static void Light(Button button, bool on, string off = "Muted")
     {
-        button.SetResourceReference(ForegroundProperty, on ? "Text" : "Muted");
+        button.SetResourceReference(ForegroundProperty, on ? "Text" : off);
         if (on) button.SetResourceReference(BackgroundProperty, "Wash"); else button.ClearValue(BackgroundProperty);
     }
 

@@ -6,10 +6,10 @@
     <TextBox x:Name="NameBox" DockPanel.Dock="Top" Tag="Song title - Artist" AutomationProperties.Name="Song title" Margin="0,0,0,12"/>
     <StackPanel x:Name="TempoRow" DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,12">
       <TextBlock Text="BPM" Style="{StaticResource Label}" Margin="0,0,8,0"/>
-      <TextBox x:Name="BpmBox" Style="{StaticResource Number}" Width="72" Tag="100" AutomationProperties.Name="BPM"/>
+      <TextBox x:Name="BpmBox" Style="{StaticResource Number}" Width="72" Tag="Auto" AutomationProperties.Name="BPM"/>
       <TextBlock Text="Song length" Style="{StaticResource Label}" Margin="20,0,8,0"/>
       <TextBox x:Name="LengthBox" Style="{StaticResource Number}" Width="72" Tag="2:34" AutomationProperties.Name="Song length"/>
-      <TextBlock x:Name="TempoHint" Text="The length sets the speed" Style="{StaticResource Label}" Margin="12,0,0,0"/>
+      <TextBlock x:Name="TempoHint" Text="Or leave both empty and it's worked out" Style="{StaticResource Label}" Margin="12,0,0,0"/>
     </StackPanel>
     <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Label}" Margin="0,8,0,0" TextWrapping="Wrap" Text="Tempo changes partway? Put a line like #BPM 90 where it happens."/>
     <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
@@ -18,7 +18,7 @@
       <TextBlock x:Name="Info" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,12,0" AutomationProperties.LiveSetting="Polite"/>
     </DockPanel>
     <TextBox x:Name="Body" AcceptsReturn="True" Height="NaN" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
-             Padding="12" FontFamily="{StaticResource Mono}" FontSize="14" Tag="Paste a Virtual Piano sheet here. Copy its LENGTH too and the speed is set for you."
+             Padding="12" FontFamily="{StaticResource Mono}" FontSize="14" Tag="Paste a Virtual Piano sheet here. The speed is worked out from the notes. Copy its LENGTH too to make it exact."
              AutomationProperties.Name="Sheet text" TextChanged="Changed"/>
   </DockPanel>
 </Window>

@@ -34,6 +34,10 @@ public sealed class SongPrefs
     public int Transpose { get; set; }
     public bool Spaced { get; set; }
     public string Note { get; set; } = "";
+    /// <summary>The genre the tempo is worked out for whenever the sheet is opened, or null if someone set the tempo.</summary>
+    public string? Auto { get; set; }
+    /// <summary>Nobody has given this sheet a tempo yet.</summary>
+    public bool Untuned { get; set; }
     public double SlotSeconds => 60 / (Bpm * PerBeat);
 }
 
@@ -98,8 +102,13 @@ static class Library
         }
         var meta = SheetParser.ReadMeta(text);
         double bpm = Number(meta, "bpm") ?? SongPrefs.DefaultBpm, per = Number(meta, "subdiv") ?? SongPrefs.DefaultPerBeat;
+        // Older versions saved the starting tempo along with other settings, so that counts as untuned too.
+        string? auto = Text(meta, "auto");
+        bool untuned = auto is null && (Number(meta, "bpm") is null && Number(meta, "subdiv") is null || bpm == SongPrefs.DefaultBpm && per == SongPrefs.DefaultPerBeat);
         return new()
         {
+            Untuned = untuned,
+            Auto = untuned ? Genre.Automatic : auto == HandSet ? null : auto,
             Bpm = bpm is >= 1 and <= 2000 ? bpm : SongPrefs.DefaultBpm,
             PerBeat = per is >= 0.05 and <= 64 ? per : SongPrefs.DefaultPerBeat,
             Transpose = Math.Clamp((int)(Number(meta, "transpose") ?? 0), -24, 24),
@@ -108,6 +117,19 @@ static class Library
             Spaced = meta.Count == 0 || Text(meta, "timing") == "spaced",
             Note = Text(meta, "note") ?? "",
         };
+    }
+
+    const string HandSet = "off";
+
+    /// <summary>Works out the tempo of a sheet that is on automatic. Returns false if it is not, or there is too little to go by.</summary>
+    public static bool AutoTempo(Song song, SongPrefs prefs)
+    {
+        if (prefs.Auto is null || TempoGuess.Of(song) is not { } guess) return false;
+        (prefs.Bpm, prefs.PerBeat) = guess.As(Genre.Named(prefs.Auto));
+        // A speed chosen to make up for the wrong tempo would now be wrong itself.
+        if (prefs.Untuned) prefs.Speed = 1;
+        prefs.Untuned = false;
+        return true;
     }
 
     /// <summary>Saves preferences and returns the sheet's new text, or null for MIDI.</summary>
@@ -126,6 +148,9 @@ static class Library
         if (prefs.Transpose != 0) meta["transpose"] = prefs.Transpose; else meta.Remove("transpose");
         if (prefs.Speed != 1) meta["speed"] = prefs.Speed; else meta.Remove("speed");
         if (prefs.Spaced) meta["timing"] = "spaced"; else meta.Remove("timing");
+        if (prefs.Auto is not null) meta["auto"] = prefs.Auto;
+        else if (prefs is { Bpm: SongPrefs.DefaultBpm, PerBeat: SongPrefs.DefaultPerBeat }) meta["auto"] = HandSet;
+        else meta.Remove("auto");
         string updated = SheetParser.WithMeta(SheetParser.Body(text), meta);
         SafeFile.Write(path, updated);
         return updated;

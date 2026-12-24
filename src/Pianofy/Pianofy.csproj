@@ -5,10 +5,14 @@
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationIcon>pianofy.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
+    <!-- These and UseNls below only make the app open sooner: code compiled ahead, no profiling or event log, and the language data Windows already has. -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <TieredPGO>false</TieredPGO>
+    <EventSourceSupport>false</EventSourceSupport>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="MeltySynth" Version="2.4.1" />
@@ -17,7 +21,10 @@
     <None Include="..\..\sounds\*.sf2;..\..\sounds\CREDITS.txt" Link="Sounds\%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <ItemGroup>
-    <Resource Include="pianofy.ico;Fonts\*.ttf" />
+    <RuntimeHostConfigurationOption Include="System.Globalization.UseNls" Value="true" />
+    <InternalsVisibleTo Include="Pianofy.Tests" />
+    <Resource Include="Fonts\*.ttf" />
     <EmbeddedResource Include="Sheets\*.txt" LogicalName="Sheets/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Engine\tempo.bin" LogicalName="tempo.bin" />
   </ItemGroup>
 </Project>

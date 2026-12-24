@@ -358,6 +358,158 @@ public class EngineTests
         Assert.Empty(Pedal("{tyuiopasdf}", 0.4).SkipLast(2));
     }
 
+    [Fact]
+    public void Tempo_guess_stays_in_the_genres_range_and_slower_music_plays_slower()
+    {
+        // Four beats to a bar, two notes to a beat, with a low chord on each bar.
+        var guess = TempoGuess.Of(Sheet(string.Concat(Enumerable.Repeat("[8to] t u o p o u t ", 60))))!.Value;
+        double Speed(string genre) { var (bpm, perBeat) = guess.As(Genre.Named(genre)); return bpm * perBeat; }
+        Assert.All(Genre.All, g => Assert.InRange(guess.As(g).Bpm, g.Slowest, g.Fastest));
+        Assert.True(Speed("Ballad") < Speed("Pop"));
+        Assert.True(Speed("Lo-fi") < Speed("Dance"));
+    }
+
+    [Fact]
+    public void Tempo_guess_needs_sixteen_chords()
+    {
+        Assert.Null(TempoGuess.Of(Sheet("")));
+        Assert.Null(TempoGuess.Of(Sheet("[tyu][opa] t y u i o p a s d f g h j")));
+        Assert.NotNull(TempoGuess.Of(Sheet("[tyu][opa] t y u i o p a s d f g h j k")));
+        Assert.Null(TempoGuess.Of(Sheet("#BPM 90\nt y u i o p a s d f g h j k t y u i")));
+    }
+
+    [Theory]
+    [InlineData("Fur Elise", 131, 2)]
+    [InlineData("Moonlight Sonata", 71, 3)]
+    [InlineData("Stille Nacht", 97, 2)]
+    public void Tempo_guess_says_what_the_trained_network_does(string sheet, int bpm, double perBeat)
+    {
+        var assembly = typeof(Song).Assembly;
+        using var reader = new StreamReader(assembly.GetManifestResourceStream(assembly.GetManifestResourceNames().Single(n => n.StartsWith("Sheets/" + sheet)))!);
+        Assert.Equal((bpm, perBeat), TempoGuess.Of(Sheet(reader.ReadToEnd()))!.Value.As(Genre.Named(Genre.Automatic)));
+    }
+
+    [Fact]
+    public void Fast_clues_match_the_plain_way_of_counting()
+    {
+        var random = new Random(1);
+        for (int sheet = 0; sheet < 3000; sheet++)
+        {
+            // From too short to longer than is read, from dense runs to pauses of minutes.
+            var notes = new List<Note>();
+            int count = random.Next(random.Next(2) == 0 ? 60 : 1500), longest = 1 << random.Next(1, 12);
+            for (double at = random.Next(3); notes.Count < count; at += (1 + (random.Next(4) == 0 ? random.Next(longest) : random.Next(6))) / 4.0)
+                for (int n = random.Next(1, 7) * random.Next(1, 3) / 2; n >= 0; n--)
+                    notes.Add(new(at, 1, random.Next(PianoLayout.Low, PianoLayout.High + 1)));
+            var fast = new float[TempoClues.Count];
+            bool enough = TempoClues.Read(notes.ToArray(), fast);
+            var plain = PlainClues(notes);
+            Assert.Equal(plain is not null, enough);
+            for (int i = 0; enough && i < fast.Length; i++)
+                Assert.True(Math.Abs(plain![i] - fast[i]) < 1e-4, $"Sheet {sheet}, clue {i}: {plain[i]} but {fast[i]}");
+        }
+    }
+
+    [Theory]
+    [InlineData(15, false)]
+    [InlineData(31, true)]
+    public void Reading_stops_before_a_pause_too_long_to_count(int before, bool enough)
+    {
+        Note[] notes = [.. Enumerable.Range(0, before + 1).Select(i => new Note(i < before ? i : 1e12, 1, 60))];
+        Assert.Equal(enough, TempoClues.Read(notes, new float[TempoClues.Count]));
+    }
+
+    /// <summary>What TempoClues counts, written to be read rather than to be fast.</summary>
+    static double[]? PlainClues(List<Note> notes)
+    {
+        var chords = notes.Take(TempoClues.Most).GroupBy(x => (int)(x.Start * 4)).Select(g => (Time: g.Key, Low: g.Min(x => x.Pitch), Top: g.Max(x => x.Pitch), Names: g.Select(x => x.Pitch % 12).ToHashSet())).ToArray();
+        double size = (double)Math.Min(notes.Count, TempoClues.Most) / chords.Length;
+        int Half(int i) => chords[i].Time / 2 - chords[0].Time / 2;
+        int n = chords.Length / 16 * 16;
+        while (n > 0 && Half(n - 1) >= 2048) n -= 16;
+        if (n == 0) return null;
+        chords = chords[..n];
+
+        double Share(IEnumerable<int> values, int limit) => (double)values.Count(v => v > limit) / n;
+        // Nothing moves after the last chord.
+        int[] Moves(int[] row) => [.. row.Zip(row.Skip(1).Append(row[^1]), (a, b) => Math.Abs(b - a))];
+        int[] low = [.. chords.Select(c => c.Low)], top = [.. chords.Select(c => c.Top)];
+        int[] gaps = [.. chords.Zip(chords.Skip(1), (a, b) => Math.Min(b.Time - a.Time, 127)), 0];
+        double[] Kept(HashSet<int>[] sets, int lags)
+        {
+            double all = sets.Sum(s => s.Count);
+            return [all / Math.Max(sets.Length, 1), .. Enumerable.Range(1, lags).Select(lag => sets.Zip(sets.Skip(lag), (a, b) => a.Count(b.Contains)).Sum() / Math.Max(all, 1))];
+        }
+        double[] Together(int each) => Kept([.. Enumerable.Range(0, n / each).Select(i => chords.Skip(i * each).Take(each).SelectMany(c => c.Names).ToHashSet())], 1);
+        double[] Returns(Func<int, bool> marked)
+        {
+            // The later of two chords in the same half step decides.
+            var marks = chords.Select((_, i) => i).GroupBy(Half).Where(g => marked(g.Last())).Select(g => g.Key).ToHashSet();
+            double all = marks.Count, chance = all * all / (Half(n - 1) + 1);
+            return [.. new[] { 1, 2, 4, 8, 16, 32 }.Select(lag => all > chance ? (marks.Count(m => marks.Contains(m - lag)) - chance) / (all - chance) : 0)];
+        }
+
+        double total = notes.Count / size;
+        return
+        [
+            Math.Log(total), Math.Log(total / Math.Max(notes[^1].Start - notes[0].Start, 1)), Math.Log(size),
+            low.Average() - PianoLayout.Low, top.Average() - PianoLayout.Low,
+            Share(gaps, 4), Share(gaps, 6), Share(gaps, 8), Share(low, 54), Share(top, 61), Share(top, 71),
+            Share(Moves([.. gaps, 0])[..n], 0),
+            .. new[] { 0, 2, 11 }.Select(limit => Share(Moves(top), limit)), .. new[] { 0, 2, 11 }.Select(limit => Share(Moves(low), limit)),
+            Share(chords.Select(c => c.Names.Count), 1), Share(chords.Select(c => c.Names.Count), 2),
+            .. Kept([.. chords.Select(c => c.Names)], 4), .. Together(4), .. Together(16), .. Together(64),
+            .. Returns(_ => true), .. Returns(i => low[i] < 55),
+        ];
+    }
+
+    [Fact]
+    public void Tempo_is_automatic_until_someone_sets_it()
+    {
+        string body = string.Concat(Enumerable.Repeat("[8to] t u o p o u t ", 60));
+        (SongPrefs, bool) Open(string text)
+        {
+            var prefs = Library.ReadPrefs("", text, new());
+            return (prefs, Library.AutoTempo(Library.Read("", text, prefs), prefs));
+        }
+        var (fresh, worked) = Open(body);
+        Assert.True(worked);
+        Assert.NotEqual((100, 2), (fresh.Bpm, fresh.PerBeat));
+        // The starting tempo saved by older versions, with a speed that made up for it.
+        var (old, _) = Open("#META {\"bpm\":100,\"subdiv\":2,\"speed\":1.5}\n" + body);
+        Assert.Equal((Genre.Automatic, 1.0), (old.Auto, old.Speed));
+        // A speed chosen on top of an automatic tempo is kept.
+        var (ballad, _) = Open("#META {\"bpm\":70,\"subdiv\":2,\"speed\":1.5,\"auto\":\"Ballad\"}\n" + body);
+        Assert.Equal(("Ballad", 1.5), (ballad.Auto, ballad.Speed));
+        Assert.InRange(ballad.Bpm, 55, 90);
+
+        foreach (string set in new[] { "\"bpm\":110,\"subdiv\":1", "\"bpm\":100,\"subdiv\":4", "\"bpm\":100,\"subdiv\":2,\"auto\":\"off\"" })
+            Assert.False(Open("#META {" + set + "}\n" + body).Item2);
+        Assert.False(Open("#BPM 90\n" + body).Item2);
+        Assert.False(Open("t y u").Item2);
+    }
+
+    [Fact]
+    public void Typed_starting_tempo_is_not_mistaken_for_an_untuned_sheet()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            string text = Library.WritePrefs(path, "t y u i", new() { Auto = null }, new())!;
+            Assert.Null(Library.ReadPrefs(path, text, new()).Auto);
+            text = Library.WritePrefs(path, text, new() { Auto = "Pop" }, new())!;
+            Assert.Equal("Pop", Library.ReadPrefs(path, text, new()).Auto);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Known_bpm_finds_the_beat_that_goes_with_it()
+    {
+        var guess = TempoGuess.Of(Sheet(string.Concat(Enumerable.Repeat("[8to] t u o p o u t ", 60))))!.Value;
+        Assert.True(guess.PerBeatAt(60) > guess.PerBeatAt(200.5));
+    }
+
     sealed class PedalRecorder : IOutput
     {
         public List<string> Log { get; } = [];

@@ -31,6 +31,13 @@ SOFTWARE.
 
 See [sounds/CREDITS.txt](sounds/CREDITS.txt).
 
+## Tempo guesses
+
+The numbers in `src/Pianofy/Engine/tempo.bin` were learned from the notes and tempos of 5,852 piano pieces in these collections. None of the music is in the app.
+
+- [ADL Piano MIDI](https://github.com/lucasnfe/adl-piano-midi) by Lucas N. Ferreira, Levi H. S. Lelis and Jim Whitehead, which is based on the [Lakh MIDI Dataset](https://colinraffel.com/projects/lmd/) by Colin Raffel, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- [POP909](https://github.com/music-x-lab/POP909-Dataset) by Ziyu Wang, Ke Chen, Junyan Jiang, Yiyi Zhang, Maoran Xu, Shuqi Dai, Guxian Bin and Gus Xia, under the MIT License.
+
 ## Fonts
 
 [Inter](https://github.com/rsms/inter), Copyright (c) 2016 The Inter Project Authors, and [Geist Mono](https://github.com/vercel/geist-font), Copyright 2026 The Geist Project Authors, are built into the app under the SIL Open Font License 1.1: [Inter](src/Pianofy/Fonts/Inter-OFL.txt), [Geist Mono](src/Pianofy/Fonts/GeistMono-OFL.txt).

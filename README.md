@@ -21,7 +21,7 @@ A free piano autoplayer for Roblox, Virtual Piano and other 61-key pianos on Win
 
 **Plays in your game.** It types into Roblox, virtualpiano.net or any other 61-key piano, and pauses when you click away.
 
-**Finds the speed.** It reads the song's length from a pasted sheet and sets the tempo. If there's no length, tap along to the real song.
+**Finds the speed.** A small neural network that learned from 5,852 piano pieces reads the notes and sets the tempo as soon as you open a sheet. If the sheet comes with the song's length, it uses that.
 
 **Playlists and practice.** Drag songs into playlists and let them play through. Loop a section, slow it down, transpose, or find the key that fits the keyboard best.
 
@@ -104,7 +104,7 @@ The game may be running as administrator. Close Pianofy and run it as administra
 <summary><b>The song is too fast or too slow</b></summary>
 <br>
 
-Type the real song's length into **Length**. Or press **Tap along** and tap once for every note or chord while the real song plays.
+A sheet without a tempo gets a likely one by itself, and the button in the Tempo section says **Auto**. It is a guess: about 6 in 10 songs come out within a quarter of their real speed. Press the button to see the BPM for 12 kinds of music. To make it exact, type the real song's **BPM** or **Length**, or press **Tap along** and tap once for every note or chord while the real song plays.
 
 </details>
 

@@ -91,14 +91,15 @@ public partial class SheetEditor : Window
     string? WithTempo(string text)
     {
         bool hasBpm = BpmBox.Text.Trim().Length > 0, hasLength = LengthBox.Text.Trim().Length > 0;
-        if (!hasBpm && !hasLength && transposition is null) return text;
+        if (!hasBpm && !hasLength && transposition is null) return text; // Opening it works the tempo out.
         var meta = SheetParser.ReadMeta(text);
         bool spaced = Library.ReadPrefs("", text, new()).Spaced;
         if (spaced) meta["timing"] = "spaced";
         if (transposition is not null) meta["note"] = "Transposition: " + transposition;
         double bpm = Library.ReadPrefs("", text, new()).Bpm;
         if (hasBpm && !MainWindow.TryNumber(BpmBox.Text, 1, 2000, out bpm)) { Info.Text = "BPM must be 1 to 2000."; BpmBox.Focus(); return null; }
-        meta["bpm"] = bpm;
+        if (hasBpm || hasLength) meta["bpm"] = bpm;
+        if (hasBpm && !hasLength && TempoGuess.Of(SheetParser.Parse("", "", text, spaced, bpm)) is { } guess) meta["subdiv"] = guess.PerBeatAt(bpm);
         if (hasLength)
         {
             double seconds = MainWindow.ParseClock(LengthBox.Text) ?? 0;
