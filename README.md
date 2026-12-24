@@ -5,9 +5,9 @@
   </picture>
 </p>
 
-Paste a Virtual Piano sheet or drop in a MIDI file. Hear it on a recorded grand piano, or let Pianofy press the keys in your game.
+A free piano autoplayer for Roblox, Virtual Piano and other 61-key pianos on Windows. Paste a sheet or drop in a MIDI file, then hear it on a recorded grand piano or let Pianofy press the keys in your game.
 
-[Download](https://github.com/purevices/pianofy/releases/latest) &nbsp; · &nbsp; [All versions](https://github.com/purevices/pianofy/releases) &nbsp; · &nbsp; [Issues](https://github.com/purevices/pianofy/issues)
+[Download](https://github.com/purevices/pianofy/releases/latest) &nbsp; · &nbsp; [Website](https://purevices.github.io/pianofy/) &nbsp; · &nbsp; [All versions](https://github.com/purevices/pianofy/releases) &nbsp; · &nbsp; [Issues](https://github.com/purevices/pianofy/issues)
 
 <br>
 
