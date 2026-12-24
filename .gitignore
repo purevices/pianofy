@@ -4,3 +4,4 @@ dist/
 .vs/
 *.user
 sounds/*.sf2
+release/

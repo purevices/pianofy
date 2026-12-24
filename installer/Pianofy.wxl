@@ -1,0 +1,51 @@
+<!-- The words in the installer's windows. Most replace WiX's own texts; Finished and OpenPianofy are ours. -->
+<WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl" Culture="en-US">
+  <String Id="PrepareDlgTitle" Value="{\Headline}Install Pianofy" />
+  <String Id="PrepareDlgDescription" Value="Getting ready..." />
+  <String Id="WelcomeDlgTitle" Value="{\Headline}Install Pianofy" />
+  <String Id="WelcomeDlgDescription" Value="This installs Pianofy [ProductVersion] with its seven pianos. It needs about 1.2 GB.&#13;&#10;&#13;&#10;An older version is closed and replaced. Your songs and settings stay as they are." />
+  <String Id="InstallDirDlgTitle" Value="{\WixUI_Font_Title}Where to install" />
+  <String Id="InstallDirDlgDescription" Value="Click Next to use this folder, or Change to pick another." />
+  <String Id="InstallDirDlgFolderLabel" Value="Install Pianofy in:" />
+  <String Id="VerifyReadyDlgInstallTitle" Value="{\WixUI_Font_Title}Ready to install" />
+  <String Id="VerifyReadyDlgInstallText" Value="Click Install to start. Pianofy gets a shortcut on your desktop and in the Start menu." />
+  <String Id="ProgressDlgTitleInstalling" Value="{\WixUI_Font_Title}Installing Pianofy" />
+  <String Id="ProgressDlgTextInstalling" Value="The pianos are large, so this can take a few minutes." />
+  <String Id="ExitDialogTitle" Value="{\Headline}All done" />
+  <String Id="ExitDialogDescription" Value="Click Finish to close this window." />
+  <String Id="Finished" Value="Pianofy is on your desktop and in the Start menu. If Windows asks for .NET, download and install it." />
+  <String Id="OpenPianofy" Value="Open Pianofy" />
+
+  <String Id="FilesInUseTitle" Value="{\WixUI_Font_Title}Some files are in use" />
+  <String Id="FilesInUseDescription" Value="An open program is using files that need to change." />
+  <String Id="FilesInUseText" Value="Close these programs, then click Retry. Exit stops the setup and changes nothing." />
+  <String Id="MsiRMFilesInUseTitle" Value="{\WixUI_Font_Title}Some files are in use" />
+  <String Id="MsiRMFilesInUseDescription" Value="An open program is using files that need to change." />
+  <String Id="MsiRMFilesInUseText" Value="Setup can close these programs for you:" />
+  <String Id="MsiRMFilesInUseUseRM" Value="&amp;Close them and go on." />
+  <String Id="MsiRMFilesInUseDontUseRM" Value="&amp;Leave them open. The change is finished when you restart your PC." />
+
+  <String Id="CancelDlgText" Value="Stop the Pianofy setup?" />
+  <String Id="UserExitTitle" Value="{\Headline}Setup was stopped" />
+  <String Id="UserExitDescription1" Value="Nothing on your PC was changed. To try again, open the installer again." />
+  <String Id="UserExitDescription2" Value="Click Finish to close this window." />
+  <String Id="FatalErrorTitle" Value="{\Headline}Setup did not finish" />
+  <String Id="FatalErrorDescription1" Value="Nothing on your PC was changed. To try again, open the installer again." />
+  <String Id="FatalErrorDescription2" Value="Click Finish to close this window." />
+
+  <String Id="MaintenanceWelcomeDlgTitle" Value="{\Headline}Repair or remove Pianofy" />
+  <String Id="MaintenanceWelcomeDlgDescription" Value="Pianofy [ProductVersion] is already installed. Click Next to repair or remove it." />
+  <String Id="MaintenanceTypeDlgTitle" Value="{\WixUI_Font_Title}Repair or remove" />
+  <String Id="MaintenanceTypeDlgDescription" Value="Choose what to do." />
+  <String Id="MaintenanceTypeDlgChangeDisabledText" Value="There is nothing to change here." />
+  <String Id="MaintenanceTypeDlgRepairText" Value="Puts back missing or damaged files and shortcuts." />
+  <String Id="MaintenanceTypeDlgRemoveText" Value="Takes Pianofy off your PC. Your songs and settings stay." />
+  <String Id="VerifyReadyDlgRepairTitle" Value="{\WixUI_Font_Title}Ready to repair" />
+  <String Id="VerifyReadyDlgRepairText" Value="Click Repair to start." />
+  <String Id="VerifyReadyDlgRemoveTitle" Value="{\WixUI_Font_Title}Ready to remove" />
+  <String Id="VerifyReadyDlgRemoveText" Value="Click Remove to take Pianofy off your PC. It closes first if it is open. Your songs and settings stay." />
+  <String Id="ProgressDlgTitleRepairing" Value="{\WixUI_Font_Title}Repairing Pianofy" />
+  <String Id="ProgressDlgTextRepairing" Value="The pianos are large, so this can take a few minutes." />
+  <String Id="ProgressDlgTitleRemoving" Value="{\WixUI_Font_Title}Removing Pianofy" />
+  <String Id="ProgressDlgTextRemoving" Value="This only takes a moment." />
+</WixLocalization>

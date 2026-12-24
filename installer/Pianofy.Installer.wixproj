@@ -1,0 +1,16 @@
+<!-- Makes Pianofy.msi. Run build.ps1 instead of building this by hand: it passes in the version and the files. -->
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <PropertyGroup>
+    <OutputName>Pianofy</OutputName>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <Cultures>en-us</Cultures>
+    <DebugType>none</DebugType>
+    <DefineConstants>AppFiles=$(AppFiles);AppVersion=$(AppVersion)</DefineConstants>
+    <!-- 38, 64 and 91 are about programs shared by everyone on a PC, and Pianofy installs for one person. 61 is about replacing the same version, which is wanted here. -->
+    <SuppressIces>ICE38;ICE61;ICE64;ICE91</SuppressIces>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+  </ItemGroup>
+</Project>

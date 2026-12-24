@@ -27,9 +27,15 @@ A free piano autoplayer for Roblox, Virtual Piano and other 61-key pianos on Win
 
 <h3>Install &nbsp; <sub>導入</sub></h3>
 
-1. Download **`Pianofy.zip`** from the [latest release](https://github.com/purevices/pianofy/releases/latest). The pianos are inside, so it is about 450 MB.
-2. Unzip it and open **`Pianofy.exe`**. Keep the `Sounds` folder next to it.
+1. Download **`Pianofy.msi`** from the [latest release](https://github.com/purevices/pianofy/releases/latest). The pianos are inside, so it is about 370 MB.
+2. Open it and follow the steps. It needs no administrator rights, and puts Pianofy on your desktop and in the Start menu.
 3. If Windows asks for .NET, install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
+
+Windows may warn you first, because the installer is not signed. Click **More info**, then **Run anyway**.
+
+**To update,** open the installer of the new version. It replaces the old one and keeps your songs, settings and any sounds you added.
+
+**Rather not install?** Download `Pianofy.zip` instead, unzip it and open `Pianofy.exe`. Keep the `Sounds` folder next to it.
 
 Works on 64-bit Windows 10 and 11.
 
@@ -112,7 +118,7 @@ A sheet without a tempo gets a likely one by itself, and the button in the Tempo
 <summary><b>I want a different piano sound</b></summary>
 <br>
 
-Put any SoundFont (`.sf2`) in the `Sounds` folder next to `Pianofy.exe` and restart. It appears under **Sound**.
+Put any SoundFont (`.sf2`) in the `Sounds` folder next to `Pianofy.exe` and restart. It appears under **Sound**. If you used the installer, the folder is `%LocalAppData%\Programs\Pianofy\Sounds`.
 
 </details>
 
@@ -127,10 +133,10 @@ dotnet test
 dotnet run --project src/Pianofy
 ```
 
-The pianos are too big for the repository, so `dotnet run` uses the sound built into Windows. To make a full build, copy the `.sf2` files from the release into `sounds`, then:
+The pianos are too big for the repository, so `dotnet run` uses the sound built into Windows. To make `Pianofy.msi` and `Pianofy.zip` like the ones in a release, copy the `.sf2` files from the release into `sounds`, then:
 
 ```powershell
-dotnet publish src/Pianofy -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist
+powershell -ExecutionPolicy Bypass -File installer/build.ps1
 ```
 
 <details>

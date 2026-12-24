@@ -1,0 +1,87 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <!-- A new version finds the old one by this UpgradeCode, so it must never change. Neither must Scope. -->
+  <Package Name="Pianofy" Manufacturer="purevices" Version="$(AppVersion)" UpgradeCode="A15ACF22-ADE3-4B9D-98DD-3DFEE1DBAE9E" Scope="perUser">
+    <!-- The old version goes last, so an update copies only the files that changed. -->
+    <MajorUpgrade Schedule="afterInstallExecute" AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Pianofy is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" MaximumUncompressedMediaSize="100" />
+
+    <Icon Id="Pianofy.ico" SourceFile="..\src\Pianofy\pianofy.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Pianofy.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://purevices.github.io/pianofy/" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/purevices/pianofy/issues" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/purevices/pianofy/releases/latest" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
+    <!-- No system restore point: it takes 7 seconds and nothing outside the user's own folder changes. -->
+    <Property Id="MSIFASTINSTALL" Value="1" />
+
+    <!-- An update goes where the last version went. -->
+    <Property Id="INSTALLFOLDER">
+      <RegistrySearch Id="LastFolder" Root="HKCU" Key="Software\Pianofy" Name="Folder" Type="raw" />
+    </Property>
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Pianofy">
+          <Files Include="$(AppFiles)\**" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder" />
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Component Id="Shortcuts" Directory="INSTALLFOLDER">
+      <RegistryValue Root="HKCU" Key="Software\Pianofy" Name="Folder" Value="[INSTALLFOLDER]" KeyPath="yes" />
+      <Shortcut Id="Desktop" Directory="DesktopFolder" Name="Pianofy" Description="Piano autoplayer" Target="[INSTALLFOLDER]Pianofy.exe" WorkingDirectory="INSTALLFOLDER" />
+      <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Pianofy" Description="Piano autoplayer" Target="[INSTALLFOLDER]Pianofy.exe" WorkingDirectory="INSTALLFOLDER" />
+    </Component>
+
+    <!-- Asks an open Pianofy to close before Windows looks for files in use. Otherwise an update stops to ask about it. -->
+    <util:CloseApplication Id="CloseFirst" Target="Pianofy.exe" CloseMessage="yes" RebootPrompt="no" />
+    <InstallExecuteSequence>
+      <Custom Action="override Wix4CloseApplications_X64" Before="InstallValidate" Condition="Installed OR WIX_UPGRADE_DETECTED" />
+    </InstallExecuteSequence>
+
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUIDialogBmp" Value="dialog.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value="banner.bmp" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT" Value="!(loc.Finished)" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="!(loc.OpenPianofy)" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <CustomAction Id="OpenPianofy" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]Pianofy.exe&quot;" Return="asyncNoWait" />
+    <UI>
+      <TextStyle Id="Headline" FaceName="Segoe UI" Size="15" Bold="yes" />
+      <!-- Without these, the progress page shows texts such as "Copying new files File: [1]". -->
+      <ProgressText Action="FindRelatedProducts" Message="Getting ready" />
+      <ProgressText Action="AppSearch" Message="Getting ready" />
+      <ProgressText Action="CostInitialize" Message="Getting ready" />
+      <ProgressText Action="FileCost" Message="Getting ready" />
+      <ProgressText Action="CostFinalize" Message="Getting ready" />
+      <ProgressText Action="MigrateFeatureStates" Message="Getting ready" />
+      <ProgressText Action="InstallValidate" Message="Getting ready" />
+      <ProgressText Action="ProcessComponents" Message="Getting ready" />
+      <ProgressText Action="GenerateScript" Message="Getting ready" />
+      <ProgressText Action="UnpublishFeatures" Message="Getting ready" />
+      <ProgressText Action="RemoveRegistryValues" Message="Removing files" />
+      <ProgressText Action="RemoveShortcuts" Message="Removing files" />
+      <ProgressText Action="RemoveFiles" Message="Removing files" />
+      <ProgressText Action="RemoveFolders" Message="Removing files" />
+      <ProgressText Action="CreateFolders" Message="Copying files" />
+      <ProgressText Action="InstallFiles" Message="Copying files" />
+      <ProgressText Action="CreateShortcuts" Message="Adding the shortcuts" />
+      <ProgressText Action="WriteRegistryValues" Message="Finishing up" />
+      <ProgressText Action="RegisterUser" Message="Finishing up" />
+      <ProgressText Action="RegisterProduct" Message="Finishing up" />
+      <ProgressText Action="PublishFeatures" Message="Finishing up" />
+      <ProgressText Action="PublishProduct" Message="Finishing up" />
+      <ProgressText Action="RemoveExistingProducts" Message="Finishing up" />
+      <ProgressText Action="RollbackCleanup" Message="Finishing up" />
+      <ProgressText Action="Rollback" Message="Putting everything back" />
+      <!-- There is no licence to accept, so go past that page. An update also keeps its folder. -->
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="2" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="3" Condition="NOT Installed AND WIX_UPGRADE_DETECTED" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="3" Condition="NOT Installed AND WIX_UPGRADE_DETECTED" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="OpenPianofy" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+    </UI>
+  </Package>
+</Wix>
