@@ -48,7 +48,7 @@ public partial class MainWindow
     void ShowList()
     {
         string search = Search.Text.Trim();
-        shown = [.. SongsOf(viewing).Where(s => (s.Name + " " + s.Artist).Contains(search, StringComparison.CurrentCultureIgnoreCase))];
+        shown = [.. SongsOf(viewing).Where(s => Library.MatchesSearch(s, search))];
         filling = true;
         Songs.ItemsSource = shown;
         Songs.SelectedItem = current is not null && shown.Contains(current) ? current : null;
@@ -84,6 +84,7 @@ public partial class MainWindow
     void PlaylistsChanged(string? saved = null)
     {
         message = saved;
+        Library.Mark(settings);
         Try(settings.Save, "Couldn't save your playlists");
         ShowSources();
         ShowList();
@@ -158,11 +159,61 @@ public partial class MainWindow
         menu.Clear();
         menu.Add(add);
         menu.Add(Item(entry.Favorite ? "Remove from favourites" : "Add to favourites", () => SetFavorite(entry, !entry.Favorite)));
+        menu.Add(Item("Rename...", () => RenameSong(entry)));
+        menu.Add(Item("Show in folder", () => Library.ShowInFolder(entry.Path)));
+        menu.Add(Item("Delete...", () => DeleteSong(entry)));
         if (viewing.Playlist is not { } list) return;
         int at = shown.IndexOf(entry);
         if (at > 0) menu.Add(Item("Move up", () => { list.Move(entry.Path, shown[at - 1].Path, false); PlaylistsChanged(); }));
         if (at < shown.Count - 1) menu.Add(Item("Move down", () => { list.Move(entry.Path, shown[at + 1].Path, true); PlaylistsChanged(); }));
         menu.Add(Item("Remove from this playlist", () => { list.Remove(entry.Path); PlaylistsChanged(); }));
+    }
+
+    void RenameSong(SongEntry entry)
+    {
+        string ext = Path.GetExtension(entry.Path);
+        string oldName = Path.GetFileNameWithoutExtension(entry.Path);
+        var prompt = new NamePrompt("Rename song", "Rename", oldName, n =>
+            n.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+            || (!n.Equals(oldName, StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(Path.GetDirectoryName(entry.Path)!, n + ext))))
+            { Owner = this, Topmost = Topmost };
+        StyleTitleBar(prompt);
+        if (prompt.ShowDialog() != true) return;
+        string newPath = Path.Combine(Path.GetDirectoryName(entry.Path)!, prompt.Value + ext);
+        bool wasCurrent = current == entry;
+        if (wasCurrent) { CommitFocusedField(); SaveSpeed(); }
+        try { File.Move(entry.Path, newPath); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { message = "Couldn't rename: " + e.Message; return; }
+        if (wasCurrent) current = null; // Nothing should be saved under the old name any more.
+
+        settings.Renamed(entry.Path, newPath);
+        entries.Remove(entry.Path);
+        PlaylistsChanged();
+        RefreshSongs();
+        if (wasCurrent) LoadSong(EntryFor(newPath));
+        ShowList();
+    }
+
+    void DeleteSong(SongEntry entry)
+    {
+        if (MessageBox.Show(this, $"Move \"{entry.Name}\" to the Recycle Bin?", "Delete song",
+                MessageBoxButton.OKCancel, MessageBoxImage.None, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+        bool wasCurrent = current == entry;
+        if (wasCurrent) LoadSong(null);
+        try { Library.DeleteToRecycleBin(entry.Path); }
+        // Where there is no Recycle Bin, Windows asks again, and they may have changed their mind.
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            if (wasCurrent) LoadSong(entry);
+            message = "Couldn't delete: " + e.Message;
+            return;
+        }
+        settings.Favorites.Remove(entry.Path);
+        foreach (var pl in settings.Playlists) pl.Remove(entry.Path);
+        settings.Midi.Remove(entry.Path);
+        entries.Remove(entry.Path);
+        PlaylistsChanged($"Moved {entry.Name} to the Recycle Bin");
+        RefreshSongs();
     }
 
     void SourceMenu(object s, ContextMenuEventArgs e)

@@ -8,19 +8,6 @@ namespace Pianofy.Engine;
 /// </summary>
 public sealed partial record PastedSheet(string Sheet, string? Length, string? Bpm, string? Transposition, string? Title)
 {
-    [GeneratedRegex("""
-        (?<![\w#"])(?:
-          (?:(?:target|song)\s+)?length\s*[:=]?\s*(?<length>\d{1,2}:\d{2}(?::\d{2})?)
-        | (?:tempo|bpm)\s*[:=]?\s*(?<bpm>\d{2,3})(?:\s*bpm)?
-        | transpos(?:ition|e)\s*[:=]?\s*(?<transpose>[+\-\u2212]?\d{1,2})
-        | (?:difficulty\s+)?level\s*[:=]?\s*\d{1,2}
-        )(?!\w)
-        """, RegexOptions.IgnoreCase | RegexOptions.IgnorePatternWhitespace)]
-    private static partial Regex Details();
-
-    [GeneratedRegex(@"^\s*(difficulty|super easy|very easy|easy|beginner|intermediate|advanced|hard|expert)\s*$", RegexOptions.IgnoreCase)]
-    private static partial Regex Difficulty();
-
     [GeneratedRegex(@"target\s+length", RegexOptions.IgnoreCase)]
     private static partial Regex SongPage();
     [GeneratedRegex(@"play\s+this\s+song|note\s+labels", RegexOptions.IgnoreCase)]
@@ -32,35 +19,42 @@ public sealed partial record PastedSheet(string Sheet, string? Length, string? B
     public static PastedSheet? Read(string text)
     {
         if (SheetParser.ReadMeta(text).Count > 0) return null;
-        string clean = SheetParser.WithoutLegend(text, out string? title);
-        bool legend = clean.Length < text.Replace("\r\n", "\n").Length;
-        if (legend) text = clean;
+        string all = text.Replace("\r\n", "\n");
+        text = SheetParser.WithoutLegend(all, out string? title);
         // A song page has its details, then the notes, then buttons and tags.
         var page = SongPage().Match(text);
         if (page.Success && PageButtons().Match(text, page.Index) is { Success: true } buttons) text = text[..buttons.Index];
-        var found = Details().Matches(text);
-        if (found.Count == 0) return legend ? new(Tidy(text), null, null, null, title) : null;
-
+        title ??= SheetWords.Name(text);
+        var found = SheetWords.Details().Matches(text);
         string? Value(string name) => found.Select(m => m.Groups[name]).FirstOrDefault(g => g.Success)?.Value;
 
-        // Pages put the title and details on one side of the notes. Chords and pauses show which side is the sheet.
-        string before = text[..found[0].Index], after = text[(found[^1].Index + found[^1].Length)..];
-        string sheet, rest = "";
-        if (page.Success && after.Trim().Length > 0)
-            (sheet, rest) = (before.Contains("type", StringComparison.OrdinalIgnoreCase) ? after : SongType().Replace(after, ""), before);
-        else if (IsSheet(before) && !IsSheet(after)) (sheet, rest) = (before, after);
-        else if (IsSheet(after) && !IsSheet(before)) (sheet, rest) = (after, before);
-        else sheet = Details().Replace(text, "");
-
-        var names = Lines(rest).Take(2).ToArray();
-        return new(Tidy(sheet), Value("length"), Value("bpm"),
-            Value("transpose")?.Replace('\u2212', '-'), names.Length == 0 ? title : string.Join(" - ", names));
+        string sheet = text, rest = "";
+        if (found.Count > 0)
+        {
+            // Pages put the title and details on one side of the notes. Chords and pauses show which side is the sheet.
+            string before = text[..found[0].Index], after = text[(found[^1].Index + found[^1].Length)..];
+            if (page.Success && after.Trim().Length > 0)
+                (sheet, rest) = (before.Contains("type", StringComparison.OrdinalIgnoreCase) ? after : SongType().Replace(after, ""), before);
+            else if (IsSheet(before) && !IsSheet(after)) (sheet, rest) = (before, after);
+            else if (IsSheet(after) && !IsSheet(before)) (sheet, rest) = (after, before);
+        }
+        // Section names stay in, to find your way around. They are not played.
+        sheet = SheetWords.Without(sheet, sections: false);
+        var names = Lines(SheetWords.Without(rest)).Take(2).ToList();
+        while (names.Count < 2 && sheet.TrimStart().Split('\n', 2) is [var first, var others] && SheetWords.IsTitle(first, others))
+        {
+            names.Add(first.Trim());
+            sheet = others;
+        }
+        if (title is null && names.Count > 0) title = string.Join(" - ", names);
+        if (sheet == all && title is null) return null;
+        return new(Tidy(sheet), found.Select(SheetWords.Length).FirstOrDefault(l => l is not null), Value("bpm"), Value("transpose")?.Replace('\u2212', '-'), title);
     }
 
     /// <summary>Drops page words and extra blank lines, but keeps one blank line: it is a pause.</summary>
     static string Tidy(string sheet)
     {
-        string text = string.Join('\n', sheet.Split('\n').Select(l => l.Trim()).Where(l => !Difficulty().IsMatch(l))).Trim();
+        string text = string.Join('\n', sheet.Split('\n').Select(l => l.Trim()).Where(l => !SheetWords.Difficulty().IsMatch(l))).Trim();
         return Regex.Replace(text, "\n{3,}", "\n\n").Replace("\n", Environment.NewLine);
     }
 
@@ -76,5 +70,5 @@ public sealed partial record PastedSheet(string Sheet, string? Length, string? B
 
     static bool IsSheet(string text) => text.Contains('[') || text.Contains('|');
     static IEnumerable<string> Lines(string text) =>
-        text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !Difficulty().IsMatch(l));
+        text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !SheetWords.Difficulty().IsMatch(l));
 }

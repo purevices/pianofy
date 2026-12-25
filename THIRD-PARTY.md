@@ -33,10 +33,19 @@ See [sounds/CREDITS.txt](sounds/CREDITS.txt).
 
 ## Tempo guesses
 
-The numbers in `src/Pianofy/Engine/tempo.bin` were learned from the notes and tempos of 5,852 piano pieces in these collections. None of the music is in the app.
+The numbers in `src/Pianofy/Engine/tempo.bin` were learned from the notes and tempos of 111,360 piano pieces and piano parts in these collections. None of the music is in the app.
 
 - [ADL Piano MIDI](https://github.com/lucasnfe/adl-piano-midi) by Lucas N. Ferreira, Levi H. S. Lelis and Jim Whitehead, which is based on the [Lakh MIDI Dataset](https://colinraffel.com/projects/lmd/) by Colin Raffel, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - [POP909](https://github.com/music-x-lab/POP909-Dataset) by Ziyu Wang, Ke Chen, Junyan Jiang, Yiyi Zhang, Maoran Xu, Shuqi Dai, Guxian Bin and Gus Xia, under the MIT License.
+- The piano parts of the [Lakh MIDI Dataset](https://colinraffel.com/projects/lmd/) by Colin Raffel, from his thesis "Learning-Based Methods for Comparing Sequences, with Applications to Audio-to-MIDI Alignment and Matching", licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- The piano scores of [PDMX](https://zenodo.org/records/15571083), "A Large-Scale Public Domain MusicXML Dataset for Symbolic Music Processing", by Phillip Long, Zachary Novack, Julian McAuley and Taylor Berg-Kirkpatrick, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+## Song lengths and BPM
+
+The numbers in `src/Pianofy/Songs.bin` come from two collections in the public domain, under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The file has no names in it, only a number made from each one.
+
+- [MusicBrainz](https://musicbrainz.org/) by the MetaBrainz Foundation and its contributors: how long recordings last, from the export of 16 December 2026.
+- [AcousticBrainz](https://acousticbrainz.org/) by the Music Technology Group of Universitat Pompeu Fabra and the MetaBrainz Foundation: the BPM that was measured in them, from the last export of 23 June 2022.
 
 ## Fonts
 
@@ -77,6 +86,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+### [.NET](https://github.com/dotnet/runtime) and [WPF](https://github.com/dotnet/wpf)
+
+Made by the .NET Foundation and contributors, and included in the app. Their licences are in the `Licenses` folder next to it.
 
 ### [NAudio](https://github.com/naudio/NAudio)
 

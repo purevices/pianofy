@@ -8,12 +8,22 @@ public interface IOutput
 {
     /// <summary>False while notes must not be sent, for example when the target window is not focused.</summary>
     bool Ready { get; }
-    void Press(IReadOnlyList<int> pitches);
+}
+
+/// <summary>Plays notes itself.</summary>
+public interface ISound : IOutput
+{
+    /// <summary>Velocities are 1 to 127.</summary>
+    void Press(IReadOnlyList<int> pitches, IReadOnlyList<int> velocities);
     void Release(IReadOnlyList<int> pitches);
-    /// <summary>Velocities are 1 to 127. Outputs that can only press keys ignore them.</summary>
-    void Press(IReadOnlyList<int> pitches, IReadOnlyList<int> velocities) => Press(pitches);
     /// <summary>The sustain pedal.</summary>
-    void Pedal(bool down) { }
+    void Pedal(bool down);
+}
+
+/// <summary>Presses keys, for a game to play.</summary>
+public interface ITyping : IOutput
+{
+    void Type(Stroke stroke);
 }
 
 /// <summary>
@@ -24,7 +34,7 @@ public sealed class Player : IDisposable
 {
     readonly Lock gate = new();
     readonly AutoResetEvent wake = new(false);
-    readonly Dictionary<char, (int Pitch, double Release)> held = [];
+    readonly Dictionary<int, double> held = [];
     readonly List<int> batch = [], velocities = [];
     bool pedal;
     Thread? thread;
@@ -37,6 +47,17 @@ public sealed class Player : IDisposable
     double? loopStart, loopEnd;
     int index;
     volatile PlayState state;
+
+    // Only for typing: what to send, what is down, and the real seconds at which each key last moved.
+    Stroke[] strokes = [];
+    int stroke;
+    readonly HashSet<char> typed = [];
+    Modifier modifier;
+    bool space;
+    /// <summary>The loudness the game was last told, or 0 when it may have changed since.</summary>
+    char told;
+    double clock, pressed = double.MinValue, spaced = double.MinValue;
+    readonly double[] moved = [.. Enumerable.Repeat(double.MinValue, 128)];
 
     public Player(IOutput output) => this.output = output;
 
@@ -64,7 +85,7 @@ public sealed class Player : IDisposable
             song = next;
             loopStart = loopEnd = null;
             settings = s;
-            Schedule = next is null ? Schedule.Empty : Schedule.Build(next, s);
+            Plan();
             MoveTo(0);
         }
     }
@@ -76,14 +97,29 @@ public sealed class Player : IDisposable
             if (s == settings) return;
             settings = s;
             if (song is null) return;
-            Schedule = Schedule.Build(song, s);
+            Plan();
             index = Schedule.IndexAt(position);
+            stroke = StrokeAt(position);
+            // Keys that are down belong to the old plan. Let go of those the new one would never come back to.
+            LetGo([.. typed.Where(key => strokes.Skip(stroke).FirstOrDefault(s => s.Up.Contains(key) || s.Down.Contains(key))?.Up.Contains(key) != true)]);
         }
     }
 
-    public void SetOutput(IOutput next)
+    public void SetOutput(IOutput next, PlaySettings s)
     {
-        lock (gate) { ReleaseAll(); output = next; }
+        lock (gate)
+        {
+            ReleaseAll();
+            (output, settings) = (next, s);
+            Plan();
+            MoveTo(position);
+        }
+    }
+
+    void Plan()
+    {
+        Schedule = song is null ? Schedule.Empty : Schedule.Build(song, settings);
+        strokes = output is ITyping ? Typing.Plan(Schedule.Hits, Schedule.Pedal, settings.UnitsPerSecond, settings.Fps, settings.Pedal, settings.Loudness) : [];
     }
 
     public void Play(double countInSeconds = 0)
@@ -91,7 +127,7 @@ public sealed class Player : IDisposable
         lock (gate)
         {
             if (song is null || song.Notes.Length == 0) return;
-            if (position >= song.Length) MoveTo(0);
+            if (position >= Schedule.Length) MoveTo(0);
             countIn = countInSeconds;
             state = countInSeconds > 0 ? PlayState.CountIn : PlayState.Playing;
         }
@@ -124,7 +160,7 @@ public sealed class Player : IDisposable
         {
             if (song is null) return;
             ReleaseAll();
-            MoveTo(Math.Clamp(units, 0, song.Length));
+            MoveTo(Math.Clamp(units, 0, Schedule.Length));
         }
     }
 
@@ -147,7 +183,9 @@ public sealed class Player : IDisposable
         {
             if (state is PlayState.Stopped or PlayState.Paused)
             {
+                Native.PreciseTiming(false);
                 wake.WaitOne();
+                Native.PreciseTiming(true);
                 last = Stopwatch.GetTimestamp();
                 continue;
             }
@@ -159,7 +197,7 @@ public sealed class Player : IDisposable
             try { Advance(elapsed); }
             catch (Exception e)
             {
-                lock (gate) { state = PlayState.Paused; held.Clear(); batch.Clear(); velocities.Clear(); pedal = false; }
+                lock (gate) { state = PlayState.Paused; held.Clear(); batch.Clear(); velocities.Clear(); typed.Clear(); (pedal, modifier, space, told) = (false, Modifier.None, false, '\0'); }
                 Failed?.Invoke(e);
             }
         }
@@ -171,6 +209,7 @@ public sealed class Player : IDisposable
         lock (gate)
         {
             if (song is null) return;
+            clock += seconds;
             if (state == PlayState.CountIn)
             {
                 countIn = Math.Max(0, countIn - seconds);
@@ -188,17 +227,12 @@ public sealed class Player : IDisposable
 
             double to = position + seconds * settings.UnitsPerSecond;
             bool looping = loopStart is not null && loopEnd is not null && position < loopEnd;
-            double end = looping ? loopEnd!.Value : song.Length;
+            double end = looping ? loopEnd!.Value : Schedule.Length;
             bool atEnd = to >= end;
             if (atEnd) to = end;
 
-            SetPedal(Schedule.PedalAt(to));
-            ReleaseDue(to);
-            // Hits exactly on the end belong to the next pass of a loop.
-            while (index < Schedule.Hits.Count &&
-                   (atEnd ? Schedule.Hits[index].Time < to : Schedule.Hits[index].Time <= to))
-                Queue(Schedule.Hits[index++]);
-            Flush();
+            if (output is ITyping keys) Type(keys, to, atEnd);
+            else if (output is ISound sound) Sound(sound, to, atEnd);
             Volatile.Write(ref position, to);
 
             if (atEnd)
@@ -212,55 +246,123 @@ public sealed class Player : IDisposable
         if (finished) Finished?.Invoke();
     }
 
-    void Queue(Hit hit)
+    // ---- playing sounds ----
+    void Sound(ISound sound, double to, bool atEnd)
     {
-        char key = PianoLayout.PhysicalKey(hit.Pitch);
-        if (held.Remove(key, out var old))
+        bool down = Schedule.PedalAt(to);
+        if (down != pedal) sound.Pedal(pedal = down);
+        ReleaseDue(sound, to);
+        // Hits exactly on the end belong to the next pass of a loop.
+        for (; index < Schedule.Hits.Count && (atEnd ? Schedule.Hits[index].Time < to : Schedule.Hits[index].Time <= to); index++)
         {
-            Flush();
-            output.Release([old.Pitch]);
+            var hit = Schedule.Hits[index];
+            if (held.Remove(hit.Pitch))
+            {
+                Flush(sound);
+                sound.Release([hit.Pitch]);
+            }
+            held[hit.Pitch] = hit.Release;
+            batch.Add(hit.Pitch);
+            velocities.Add(hit.Velocity);
         }
-        held[key] = (hit.Pitch, hit.Release);
-        batch.Add(hit.Pitch);
-        velocities.Add(hit.Velocity);
+        Flush(sound);
     }
 
-    void Flush()
+    void Flush(ISound sound)
     {
         if (batch.Count == 0) return;
-        output.Press(batch, velocities);
+        sound.Press(batch, velocities);
         batch.Clear();
         velocities.Clear();
     }
 
-    void ReleaseDue(double time)
+    void ReleaseDue(ISound sound, double time)
     {
-        var due = held.Where(h => h.Value.Release <= time).ToArray();
+        int[] due = [.. held.Where(h => h.Value <= time).Select(h => h.Key)];
         if (due.Length == 0) return;
-        foreach (var h in due) held.Remove(h.Key);
-        output.Release([.. due.Select(h => h.Value.Pitch)]);
+        foreach (int pitch in due) held.Remove(pitch);
+        sound.Release(due);
     }
 
-    void SetPedal(bool down)
+    // ---- typing ----
+    void Type(ITyping keys, double to, bool atEnd)
     {
-        if (pedal == down) return;
-        pedal = down;
-        output.Pedal(down);
+        double frame = 0.9 * Typing.Frame(settings.Fps);
+        for (; stroke < strokes.Length && (atEnd ? strokes[stroke].Time < to : strokes[stroke].Time <= to); stroke++)
+        {
+            var next = strokes[stroke];
+            // After a hiccup several strokes are late at once. Sent together the game would mix them up, so the rest wait.
+            if (next.Held != modifier && clock - pressed < frame || next.Space != space && clock - spaced < frame
+                || next.Up.Any(TooSoon) || next.Down.Any(TooSoon)) break;
+            Send(keys, next);
+        }
+        bool TooSoon(char key) => clock - moved[key] < frame;
     }
 
+    void Send(ITyping keys, Stroke next)
+    {
+        // After a jump, a key may be let go that was never pressed.
+        string up = string.Concat(next.Up.Where(typed.Remove));
+        foreach (char key in up) moved[key] = clock;
+        // After a jump or a pause the loudness has to be told again. A key that holds a note is let be, and so is a held Shift.
+        char loud = next.Loudness != '\0' || told != '\0' || next.Down == "" ? next.Loudness : LoudnessBefore(stroke);
+        if (loud != '\0')
+        {
+            if (typed.Contains(loud) || next.Held != Modifier.None && next.Held == modifier) loud = '\0';
+            told = loud;
+        }
+        foreach (char key in next.Down) { typed.Add(key); pressed = moved[key] = clock; }
+        bool changes = up.Length > 0 || next.Down.Length > 0 || next.Held != modifier || next.Space != space || loud != '\0';
+        if (next.Space != space) spaced = clock;
+        (modifier, space) = (next.Held, next.Space);
+        if (changes) keys.Type(next with { Up = up, Loudness = loud });
+    }
+
+    char LoudnessBefore(int at)
+    {
+        if (settings.Loudness) while (--at >= 0) if (strokes[at].Loudness != '\0') return strokes[at].Loudness;
+        return '\0';
+    }
+
+    void LetGo(char[] keys)
+    {
+        if (keys.Length > 0 && output is ITyping typing) Send(typing, new(position, new(keys), modifier, "", space));
+    }
+
+    int StrokeAt(double time)
+    {
+        int lo = 0, hi = strokes.Length;
+        while (lo < hi) { int mid = (lo + hi) / 2; if (strokes[mid].Time < time) lo = mid + 1; else hi = mid; }
+        return lo;
+    }
+
+    // ---- both ----
     void ReleaseAll()
     {
-        SetPedal(false);
-        if (held.Count == 0) return;
-        int[] pitches = [.. held.Values.Select(h => h.Pitch)];
-        held.Clear();
-        output.Release(pitches);
+        if (output is ITyping keys)
+        {
+            // Whoever goes on by hand should not be left with the last soft chord. Another window must not get these keys.
+            char usual = told != '\0' && output.Ready ? Typing.UsualLoudness : '\0';
+            if (typed.Count > 0 || modifier != Modifier.None || space || usual != '\0') Send(keys, new(position, string.Concat(typed), Modifier.None, "", Loudness: usual));
+            // Space says how things are, not that something happens, so nobody has to see it come up here.
+            spaced = double.MinValue;
+            told = '\0';
+        }
+        else if (output is ISound sound)
+        {
+            if (pedal) sound.Pedal(pedal = false);
+            if (held.Count == 0) return;
+            int[] pitches = [.. held.Keys];
+            held.Clear();
+            sound.Release(pitches);
+        }
     }
 
     void MoveTo(double units)
     {
         Volatile.Write(ref position, units);
         index = Schedule.IndexAt(units);
+        stroke = StrokeAt(units);
     }
 
     public void Dispose()

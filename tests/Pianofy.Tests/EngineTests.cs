@@ -5,13 +5,14 @@ namespace Pianofy.Tests;
 
 public class EngineTests
 {
-    sealed class Recorder : IOutput
+    sealed class Recorder : ISound
     {
         public bool Ready { get; set; } = true;
         public List<string> Log { get; } = [];
         public HashSet<int> Down { get; } = [];
-        public void Press(IReadOnlyList<int> p) { foreach (int x in p) Assert.True(Down.Add(x)); Log.Add("+" + Names(p)); }
+        public void Press(IReadOnlyList<int> p, IReadOnlyList<int> v) { Assert.Equal(p.Count, v.Count); foreach (int x in p) Assert.True(Down.Add(x)); Log.Add("+" + Names(p)); }
         public void Release(IReadOnlyList<int> p) { foreach (int x in p) Assert.True(Down.Remove(x)); Log.Add("-" + Names(p)); }
+        public void Pedal(bool down) { }
         static string Names(IReadOnlyList<int> p) => string.Concat(p.Select(PianoLayout.KeyFor));
         public string Pressed => string.Join(" ", Log.Where(l => l[0] == '+').Select(l => l[1..]));
     }
@@ -92,17 +93,6 @@ public class EngineTests
     [InlineData("as\n#BPM 60\nd|f")]
     [InlineData("#META {\"bpm\": 90, \"note\": \"Transposition: 4\"}\nas|d")]
     public void Paste_without_details_is_left_alone(string text) => Assert.Null(PastedSheet.Read(text));
-
-    [Fact]
-    public void Taps_average_out_and_start_over_after_a_pause()
-    {
-        var t = new TapTempo();
-        double? step = null;
-        for (int i = 0; i < 16; i++) step = t.Tap(10 + i * 0.3 + (i % 2 == 0 ? 0.02 : -0.02));
-        Assert.InRange(step!.Value, 0.297, 0.303);
-        Assert.Null(t.Tap(60));
-        Assert.Equal(1, t.Count);
-    }
 
     [Fact]
     public void Bpm_lines_change_tempo_partway()
@@ -235,11 +225,11 @@ public class EngineTests
     }
 
     [Fact]
-    public void A_chord_using_one_key_twice_presses_it_twice()
+    public void Two_notes_on_one_key_sound_together_when_nothing_is_typed()
     {
         var (p, o) = Playing("[sS]");
         Run(p, 1.1);
-        Assert.Equal(["+s", "-s", "+S", "-S"], o.Log);
+        Assert.Equal(["+sS", "-sS"], o.Log);
     }
 
     [Fact]
@@ -296,7 +286,7 @@ public class EngineTests
     public void Feel_stays_in_order_and_does_not_accumulate()
     {
         var song = Sheet(string.Concat(Enumerable.Repeat("asdfghjk", 200)));
-        var hits = Schedule.Build(song, new(UnitSeconds: 0.1, Feel: 1)).Hits;
+        var hits = Schedule.Build(song, new(UnitSeconds: 0.1, Feel: 1, Strength: 0)).Hits;
         Assert.Equal(song.Notes.Select(n => n.Pitch), hits.Select(h => h.Pitch));
         Assert.All(hits.Zip(song.Notes), x => Assert.InRange(x.First.Time - x.Second.Start, -0.34, 0.34));
     }
@@ -323,27 +313,78 @@ public class EngineTests
         Assert.Equal([30, 70, 120], s.Hits.Select(h => h.Velocity));
         Assert.True(s.PedalAt(1.4));
         Assert.False(s.PedalAt(1.6));
-        var plain = Schedule.Build(song, new(Expressive: false));
+        var plain = Schedule.Build(song, new(Strength: 0, Sustain: false));
         Assert.Single(plain.Hits.Select(h => h.Velocity).Distinct());
         Assert.Empty(plain.Pedal);
+        // In between, loud and soft move closer together. Further up, they move apart.
+        Assert.Equal([55, 75, 100], Schedule.Build(song, new(Strength: 0.5)).Hits.Select(h => h.Velocity));
+        Assert.Equal([15, 67, 127], Schedule.Build(song, new(Strength: 2)).Hits.Select(h => h.Velocity));
         // Every note the same means nobody recorded any feeling, so it gets some.
         var flat = MidiReader.Read("m", "m.mid", Midi(0, 0x90, 48, 100, 0, 60, 100, 0, 72, 100, 96, 48, 0, 0, 60, 0, 0, 72, 0));
         Assert.True(Schedule.Build(flat, new()).Hits.Select(h => h.Velocity).Distinct().Count() > 1);
     }
 
     [Fact]
-    public void Sheets_bring_out_the_tune_without_moving_any_note()
+    public void Sheets_bring_out_the_tune()
     {
         var song = Sheet(string.Concat(Enumerable.Repeat("[80wtu] [80wto] [80wts] ", 30)), true);
-        PlaySettings slow = new(UnitSeconds: 0.4);
-        var hits = Schedule.Build(song, slow).Hits;
+        var hits = Schedule.Build(song, new(UnitSeconds: 0.4)).Hits;
         foreach (var chord in hits.GroupBy(h => h.Time))
         {
             var by = chord.OrderBy(h => h.Pitch).ToArray();
             Assert.All(by[..^1], h => Assert.True(by[^1].Velocity > h.Velocity + 5));
         }
         Assert.All(hits, h => Assert.InRange(h.Velocity, 35, 105));
-        Assert.Equal(Schedule.Build(song, slow with { Expressive = false }).Hits.Select(h => (h.Time, h.Release, h.Pitch)), hits.Select(h => (h.Time, h.Release, h.Pitch)));
+        Assert.Single(Schedule.Build(song, new(UnitSeconds: 0.4, Strength: 0)).Hits.Select(h => h.Velocity).Distinct());
+    }
+
+    [Fact]
+    public void Loosely_rolled_chords_are_as_loud_as_strict_ones()
+    {
+        var song = Sheet(string.Concat(Enumerable.Repeat("[80wtu] [80wto] [80wts] ", 30)), true);
+        int[] Loudness(double feel) => [.. Schedule.Build(song, new(UnitSeconds: 0.4, Feel: feel)).Hits.GroupBy(h => Math.Round(h.Time)).SelectMany(g => g.OrderBy(h => h.Pitch)).Select(h => h.Velocity)];
+        Assert.Equal(Loudness(0), Loudness(1));
+    }
+
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void The_beat_is_steady_except_after_a_rest_and_at_the_end(double strength)
+    {
+        // Eight notes and a rest, sixteen times over: 48 seconds.
+        var song = Sheet(string.Concat(Enumerable.Repeat("t y u i o p a s | | ", 16)), true);
+        double[] Starts(double much) => [.. Schedule.Build(song, new(UnitSeconds: 0.25, Strength: much)).Hits.Select(h => h.Time * 0.25)];
+        double[] plain = Starts(0), played = Starts(strength), off = [.. played.Zip(plain, (a, b) => a - b)];
+        Assert.Equal(song.Notes.Select(n => n.Start * 0.25), plain);
+        // The end: later and later, and never before the last three seconds.
+        int slows = Array.FindIndex(plain, t => t > plain[^1] - 3);
+        Assert.InRange(off[^1], 0.1 * strength, 0.9 * strength);
+        double[] steps = [.. played[^8..].Zip(played[^7..], (a, b) => b - a)];
+        Assert.Equal(steps.Order(), steps);
+        Assert.True(steps[0] > 0.25);
+        // Everywhere else a phrase comes in a little late, and is back on the beat before it is over.
+        for (int i = 0; i < slows; i++)
+        {
+            bool enters = i % 8 == 0 && i > 0;
+            Assert.InRange(off[i], enters ? 0.01 : 0, 0.04 * strength + 1e-9);
+            if (i % 8 >= 4) Assert.Equal(0, off[i], 9);
+        }
+    }
+
+    [Fact]
+    public void Slowing_down_moves_the_end_of_the_song_with_it()
+    {
+        var song = Sheet(string.Concat(Enumerable.Repeat("t y u i o p a s ", 16)), true);
+        PlaySettings s = new(UnitSeconds: 0.25);
+        var (plain, played) = (Schedule.Build(song, s with { Strength = 0 }), Schedule.Build(song, s));
+        Assert.Equal(song.Length, plain.Length);
+        Assert.True(played.Length > song.Length);
+        Assert.True(played.Hits.Max(h => h.Release) <= played.Length);
+        // A few notes on their own have no ending to slow down for, and a recording has its own.
+        Assert.Equal(5, Schedule.Build(Sheet("a s d f g"), new()).Length);
+        var midi = new Song("m", "m.mid", true, [.. Enumerable.Range(0, 200).Select(i => new Note(i * 0.2, 0.2, 60 + i % 12, 90))], 40, 0);
+        Assert.Equal(midi.Notes.Select(n => n.Start), Schedule.Build(midi, new(Strength: 2)).Hits.Select(h => h.Time));
     }
 
     [Fact]
@@ -379,14 +420,53 @@ public class EngineTests
     }
 
     [Theory]
-    [InlineData("Fur Elise", 131, 2)]
-    [InlineData("Moonlight Sonata", 71, 3)]
-    [InlineData("Stille Nacht", 97, 2)]
-    public void Tempo_guess_says_what_the_trained_network_does(string sheet, int bpm, double perBeat)
+    [InlineData("Fur Elise", 84, 3)]
+    [InlineData("Moonlight Sonata", 86, 2)]
+    [InlineData("Stille Nacht", 105, 2)]
+    public void Tempo_guess_says_what_the_trained_networks_do(string sheet, int bpm, double perBeat)
+    {
+        Assert.Equal((bpm, perBeat), TempoGuess.Of(BuiltIn(sheet))!.Value.As(Genre.Named(Genre.Automatic)));
+    }
+
+    /// <summary>The networks learned in another program. This is what they said there about the same sheets.</summary>
+    [Theory]
+    [InlineData("Fur Elise", 18, 0.1264, 2, -0.325)]
+    [InlineData("Moonlight Sonata", 13, 0.1366, 1, -0.019)]
+    [InlineData("Stille Nacht", 15, 0.2199, 1, 0.2)]
+    public void Tempo_networks_answer_as_they_did_in_training(string sheet, int speed, double likely, int beat, double fits)
+    {
+        float[] answers = TempoNet.Read(BuiltIn(sheet).Notes, out _, out _, out _)!;
+        float[] speeds = answers[..TempoNet.Speeds], beats = answers[TempoNet.Speeds..];
+        Assert.Equal((speed, beat), (Array.IndexOf(speeds, speeds.Max()), Array.IndexOf(beats, beats.Max())));
+        Assert.Equal(likely, 1 / speeds.Sum(s => Math.Exp(s - speeds.Max())), 0.001);
+        Assert.Equal(fits, beats.Max(), 0.005);
+    }
+
+    [Fact]
+    public void Tempo_guess_copes_with_strange_sheets()
+    {
+        Note[] Every(double gap, int count, params int[] pitches) => [.. Enumerable.Range(0, count).SelectMany(i => pitches.Select(p => new Note(i * gap, 1, p)))];
+        foreach (var notes in new[]
+        {
+            Every(1, 16, 60), Every(1, 5000, 36), Every(0.25, 600, 96), Every(60, 40, 36, 96),
+            Every(1, 40, [.. Enumerable.Range(PianoLayout.Low, 20)]),
+            [.. Every(1, 30, 60), new(1e12, 1, 60)],
+        })
+        {
+            var guess = TempoGuess.Of(new("", "", false, notes, notes[^1].Start + 1, 0))!.Value;
+            var (bpm, perBeat) = guess.As(Genre.All[0]);
+            Assert.InRange(bpm, Genre.All[0].Slowest, Genre.All[0].Fastest);
+            Assert.InRange(perBeat, 1, 12);
+            Assert.InRange(guess.Sure, 0, 1);
+            Assert.InRange(guess.With(new(200, 120, true)).Sure, 0, 1);
+        }
+    }
+
+    static Song BuiltIn(string sheet)
     {
         var assembly = typeof(Song).Assembly;
         using var reader = new StreamReader(assembly.GetManifestResourceStream(assembly.GetManifestResourceNames().Single(n => n.StartsWith("Sheets/" + sheet)))!);
-        Assert.Equal((bpm, perBeat), TempoGuess.Of(Sheet(reader.ReadToEnd()))!.Value.As(Genre.Named(Genre.Automatic)));
+        return Sheet(reader.ReadToEnd());
     }
 
     [Fact]
@@ -402,8 +482,10 @@ public class EngineTests
                 for (int n = random.Next(1, 7) * random.Next(1, 3) / 2; n >= 0; n--)
                     notes.Add(new(at, 1, random.Next(PianoLayout.Low, PianoLayout.High + 1)));
             var fast = new float[TempoClues.Count];
-            bool enough = TempoClues.Read(notes.ToArray(), fast);
-            var plain = PlainClues(notes);
+            int all = notes.Select(n => n.Start).Distinct().Count();
+            double steps = notes.Count == 0 ? 1 : Math.Max(notes[^1].Start - notes[0].Start, 1);
+            bool enough = TempoClues.Read(notes.ToArray(), all, steps, fast);
+            var plain = PlainClues(notes, all, steps);
             Assert.Equal(plain is not null, enough);
             for (int i = 0; enough && i < fast.Length; i++)
                 Assert.True(Math.Abs(plain![i] - fast[i]) < 1e-4, $"Sheet {sheet}, clue {i}: {plain[i]} but {fast[i]}");
@@ -416,11 +498,11 @@ public class EngineTests
     public void Reading_stops_before_a_pause_too_long_to_count(int before, bool enough)
     {
         Note[] notes = [.. Enumerable.Range(0, before + 1).Select(i => new Note(i < before ? i : 1e12, 1, 60))];
-        Assert.Equal(enough, TempoClues.Read(notes, new float[TempoClues.Count]));
+        Assert.Equal(enough, TempoClues.Read(notes, notes.Length, 1e12, new float[TempoClues.Count]));
     }
 
     /// <summary>What TempoClues counts, written to be read rather than to be fast.</summary>
-    static double[]? PlainClues(List<Note> notes)
+    static double[]? PlainClues(List<Note> notes, int count, double steps)
     {
         var chords = notes.Take(TempoClues.Most).GroupBy(x => (int)(x.Start * 4)).Select(g => (Time: g.Key, Low: g.Min(x => x.Pitch), Top: g.Max(x => x.Pitch), Names: g.Select(x => x.Pitch % 12).ToHashSet())).ToArray();
         double size = (double)Math.Min(notes.Count, TempoClues.Most) / chords.Length;
@@ -449,10 +531,9 @@ public class EngineTests
             return [.. new[] { 1, 2, 4, 8, 16, 32 }.Select(lag => all > chance ? (marks.Count(m => marks.Contains(m - lag)) - chance) / (all - chance) : 0)];
         }
 
-        double total = notes.Count / size;
         return
         [
-            Math.Log(total), Math.Log(total / Math.Max(notes[^1].Start - notes[0].Start, 1)), Math.Log(size),
+            Math.Log(count), Math.Log(count / steps), Math.Log(size),
             low.Average() - PianoLayout.Low, top.Average() - PianoLayout.Low,
             Share(gaps, 4), Share(gaps, 6), Share(gaps, 8), Share(low, 54), Share(top, 61), Share(top, 71),
             Share(Moves([.. gaps, 0])[..n], 0),
@@ -507,14 +588,14 @@ public class EngineTests
     public void Known_bpm_finds_the_beat_that_goes_with_it()
     {
         var guess = TempoGuess.Of(Sheet(string.Concat(Enumerable.Repeat("[8to] t u o p o u t ", 60))))!.Value;
-        Assert.True(guess.PerBeatAt(60) > guess.PerBeatAt(200.5));
+        double At(double bpm) => guess.With(new(0, bpm, false), typed: true).PerBeat;
+        Assert.True(At(60) > At(200.5));
     }
 
-    sealed class PedalRecorder : IOutput
+    sealed class PedalRecorder : ISound
     {
         public List<string> Log { get; } = [];
         public bool Ready => true;
-        public void Press(IReadOnlyList<int> p) => Log.Add("wrong");
         public void Press(IReadOnlyList<int> p, IReadOnlyList<int> v) { Assert.Equal(p.Count, v.Count); Log.Add("press"); }
         public void Release(IReadOnlyList<int> p) { }
         public void Pedal(bool down) => Log.Add(down ? "down" : "up");
@@ -552,5 +633,150 @@ public class EngineTests
         var song = MidiReader.Read("m", "m.mid", file);
         Assert.Equal([new Note(0, 0.5, 60, 100), new Note(0.5, 1, 64, 100)], song.Notes);
         Assert.Throws<InvalidDataException>(() => MidiReader.Read("m", "m.mid", file[..^6]));
+    }
+
+    [Fact]
+    public void Midi_messages_for_a_certain_synthesizer_dont_move_anything()
+    {
+        // Most band files start with "GM reset", in the track with the tempo.
+        byte[] reset = [0, 0xF0, 5, 0x7E, 0x7F, 9, 1, 0xF7];
+        byte[] tempo = [.. reset, 0, 0xFF, 0x51, 3, 0x0F, 0x42, 0x40, 96, 0xFF, 0x51, 3, 0x07, 0xA1, 0x20, 0, 0xFF, 0x2F, 0]; // 60 BPM, then 120
+        byte[] tune = [0, 0x90, 60, 100, 96, 60, 0, .. reset, 0, 64, 100, 96, 64, 0, 0, 0xFF, 0x2F, 0]; // Running status goes on after it.
+        byte[] file = [.. "MThd"u8, 0, 0, 0, 6, 0, 1, 0, 2, 0, 96, .. "MTrk"u8, 0, 0, 0, (byte)tempo.Length, .. tempo, .. "MTrk"u8, 0, 0, 0, (byte)tune.Length, .. tune];
+        Assert.Equal([new Note(0, 1, 60, 100), new Note(1, 0.5, 64, 100)], MidiReader.Read("m", "m.mid", file).Notes);
+    }
+
+    [Fact]
+    public void Midi_files_may_have_something_in_front_or_behind()
+    {
+        byte[] file = Midi(0, 0x90, 60, 100, 96, 60, 0), wrapped = [.. "RIFF"u8, 48, 0, 0, 0, .. "RMIDdata"u8, 40, 0, 0, 0, .. file];
+        var notes = MidiReader.Read("m", "m.mid", file).Notes;
+        foreach (byte[] other in new byte[][] { wrapped, [.. file, 0], [.. file, .. "Thanks for listening"u8], [.. file, .. new byte[500]] })
+            Assert.Equal(notes, MidiReader.Read("m", "m.mid", other).Notes);
+        Assert.Throws<InvalidDataException>(() => MidiReader.Read("m", "m.mid", [.. new byte[300], .. file]));
+        Assert.Throws<InvalidDataException>(() => MidiReader.Read("m", "m.mid", []));
+    }
+
+    [Fact]
+    public void Damaged_midi_files_are_refused_or_read_but_nothing_else_happens()
+    {
+        byte[] tune = [.. Enumerable.Range(0, 40).SelectMany(i => new byte[] { 0, 0x90, (byte)(50 + i % 30), 90, 48, (byte)(50 + i % 30), 0, 0, 0xFF, 0x51, 3, 7, (byte)i, 0, 0, 0xF0, 2, 1, 0xF7 })];
+        byte[] file = [.. "MThd"u8, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96, .. "MTrk"u8, 0, 0, (byte)(tune.Length >> 8), (byte)tune.Length, .. tune];
+        var random = new Random(2);
+        for (int i = 0; i < 5000; i++)
+        {
+            byte[] broken = file[..(random.Next(4) == 0 ? random.Next(file.Length) : file.Length)];
+            for (int n = random.Next(1, 6); n > 0 && broken.Length > 0; n--) broken[random.Next(broken.Length)] = random.Next(3) == 0 ? (byte)0xFF : (byte)random.Next(256);
+            try { Assert.All(MidiReader.Read("m", "m.mid", broken).Notes, n => Assert.True(n.Start >= 0 && double.IsFinite(n.Start) && n.Length >= 0 && double.IsFinite(n.Length))); }
+            catch (InvalidDataException) { }
+        }
+    }
+
+    [Fact]
+    public void Spaced_final_chord_rings_instead_of_cutting_off()
+    {
+        var s = Sheet("a [dfg]", true);
+        double lastStart = s.Notes[^1].Start;
+        var finalChord = s.Notes.Where(n => n.Start == lastStart).ToArray();
+        Assert.Equal(3, finalChord.Length);
+        Assert.All(finalChord, n => Assert.True(n.Length >= 1.5));
+        Assert.True(s.Length >= lastStart + 1.5);
+    }
+
+    [Fact]
+    public void Reports_missing_brackets_and_unknown_characters()
+    {
+        var s = Sheet("[asd f,g.h");
+        Assert.Equal(1, s.MissingBrackets);
+        Assert.Equal("2 not piano keys (, .) · 1 bracket missing", s.Doubts);
+        Assert.Equal(2, s.Skipped);
+        Assert.Contains(",", s.UnknownChars);
+        Assert.Contains(".", s.UnknownChars);
+        var clean = Sheet("[asd] f g");
+        Assert.Equal(0, clean.MissingBrackets);
+        Assert.Equal("", clean.UnknownChars);
+        Assert.Null(clean.Doubts);
+    }
+
+    // One forgotten bracket used to make one big chord of the rest of the line, or rush through it.
+    [Theory]
+    [InlineData("[asd f g h j k l", "[asd] f g h j k l", 1)]
+    [InlineData("[df gh [jk] l", "[df] gh [jk] l", 1)]
+    [InlineData("a [df[gh] j", "a [df][gh] j", 1)]
+    [InlineData("a [df|g h", "a [df]|g h", 1)]
+    [InlineData("a s [df", "a s [df]", 1)]
+    [InlineData("[as\n[df]", "[as]\n[df]", 1)]
+    [InlineData("a df] g", "a [df] g", 1)]
+    [InlineData("[as]df] g|hj]", "[as][df] g|[hj]", 2)]
+    [InlineData("a [ d f", "a d f", 1)]
+    [InlineData("a s] [df]] g", "a s [df] g", 0)]
+    public void A_forgotten_bracket_only_matters_to_its_own_chord(string text, string meant, int missing)
+    {
+        foreach (bool spaced in new[] { false, true })
+        {
+            var (was, should) = (Sheet(text, spaced), Sheet(meant, spaced));
+            Assert.Equal(should.Notes, was.Notes);
+            Assert.Equal(should.Length, was.Length);
+            Assert.Equal(missing, was.MissingBrackets);
+            Assert.Equal(0, should.MissingBrackets);
+        }
+    }
+
+    [Fact]
+    public void Number_before_bpm_is_not_overridden_by_next_line_notes()
+    {
+        var p = PastedSheet.Read("120 BPM\n80 [tuo] | [pas]");
+        Assert.NotNull(p);
+        Assert.Equal("120", p!.Bpm);
+        Assert.StartsWith("80", p.Sheet);
+    }
+
+    [Fact]
+    public void WritePrefs_keeps_external_edits_to_sheet_body()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "#META {\"bpm\":120}\r\na s d f");
+            string updated = Library.WritePrefs(path, "old text in memory", new() { Bpm = 90 }, new())!;
+            Assert.Contains("a s d f", updated);
+            Assert.DoesNotContain("old text in memory", updated);
+            Assert.Equal(90, (int)SheetParser.ReadMeta(updated)["bpm"]!);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Search_matches_words_in_any_order_and_ignores_accents()
+    {
+        var fur = new SongEntry("C:\\songs\\Für Elise - Ludwig van Beethoven.txt", false);
+        Assert.True(Library.MatchesSearch(fur, "beethoven elise"));
+        Assert.True(Library.MatchesSearch(fur, "fur"));
+        Assert.False(Library.MatchesSearch(fur, "mozart"));
+    }
+
+    [Fact]
+    public void BestTranspose_avoids_same_key_natural_and_sharp_collision()
+    {
+        // C4 (60) and C#4 (61) collide on key 't'; transposing +1 moves to C#4/D4 (still collides),
+        // +2 moves to D4/D#4 (collides), +3 moves to D#4/E4 (no collision: E4='e', D#4='E' -> still collides!),
+        // +4 moves to E4 (64='e') and F4 (65='r') — two different physical keys!
+        Note[] chord = [new(0, 1, 60), new(0, 1, 61)];
+        int shift = PianoLayout.BestTranspose(chord);
+        var keys = chord.Select(n => PianoLayout.PhysicalKey(PianoLayout.Fold(n.Pitch + shift))).Distinct().Count();
+        Assert.Equal(2, keys);
+    }
+
+    [Fact]
+    public void Expression_plays_higher_notes_and_fuller_passages_louder()
+    {
+        double[] Loud(string text, int part) => [.. Schedule.Build(Sheet(text, true), new(UnitSeconds: 0.25)).Hits.Select(h => (double)h.Velocity).Chunk(part).Select(p => p.Average())];
+        // A tune that climbs two octaves.
+        double[] climb = Loud("t y u i o p a s d f g h j k l", 5);
+        Assert.True(climb[0] + 5 < climb[1] && climb[1] + 5 < climb[2]);
+        // A minute of single notes, then the same notes four times as often: the first is a verse, the second a chorus.
+        string verse = string.Concat(Enumerable.Repeat("t | | | o | | | ", 15)), chorus = string.Concat(Enumerable.Repeat("t o t o t o t o ", 30));
+        double[] song = Loud(verse + chorus, 30);
+        Assert.True(song[0] + 10 < song[^2]);
     }
 }

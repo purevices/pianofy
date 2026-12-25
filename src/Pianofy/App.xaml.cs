@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -27,6 +28,39 @@ public partial class App : Application
         drawing.Start();
         // Code is compiled when it first runs, so run what the first song needs.
         Task.Run(() => Schedule.Build(SheetParser.Parse("", "", "[as] d f", true), new()));
+    }
+
+    static Mutex? only;
+
+    /// <summary>False when another Pianofy is open with the same settings. It would overwrite them, and want the same shortcut keys.</summary>
+    internal static bool IsOnly()
+    {
+        try { only = new(false, AppSettings.Id, out bool first); return first; }
+        catch (UnauthorizedAccessException) { return false; } // That one runs as administrator.
+    }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        if (!IsOnly()) { Native.AskToShow(AppSettings.Id); Environment.Exit(0); }
+        bool telling = false;
+        DispatcherUnhandledException += (_, args) =>
+        {
+            args.Handled = true;
+            if (telling) return; // An error that comes back with every frame would open a message each time.
+            telling = true;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(AppSettings.CrashLogPath)!);
+                File.AppendAllText(AppSettings.CrashLogPath,
+                    $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {args.Exception}{Environment.NewLine}{Environment.NewLine}");
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            MessageBox.Show($"Pianofy ran into an unexpected error:\n\n{args.Exception.Message}\n\nDetails were saved to:\n{AppSettings.CrashLogPath}",
+                "Pianofy", MessageBoxButton.OK, MessageBoxImage.Error);
+            telling = false;
+        };
+        base.OnStartup(e);
     }
 
     public static void UseTheme(bool dark)

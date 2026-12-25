@@ -18,6 +18,12 @@ public sealed class Playlist
 
     public void Remove(string path) { if (IndexOf(path) is >= 0 and var i) Songs.RemoveAt(i); }
 
+    public void Rename(string from, string to)
+    {
+        if (IndexOf(from) is not (>= 0 and var i)) return;
+        if (IndexOf(to) is var same && same >= 0 && same != i) Songs.RemoveAt(i); else Songs[i] = to;
+    }
+
     /// <summary>Puts a song next to another one, or at the end when there is no other.</summary>
     public void Move(string path, string? beside, bool below)
     {

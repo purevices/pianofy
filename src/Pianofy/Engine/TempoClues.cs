@@ -13,17 +13,17 @@ namespace Pianofy.Engine;
 static class TempoClues
 {
     public const int Count = 43;
-    /// <summary>Which clue is the logarithm of the chords per step.</summary>
-    public const int PerStep = 1;
-    /// <summary>Notes to read. More of the song hardly made guesses any better.</summary>
+    /// <summary>Notes to read.</summary>
     public const int Most = 384;
     const int Room = Most + 16, Steps = 2048, Low = PianoLayout.Low;
 
     static ReadOnlySpan<byte> Lags => [1, 2, 4, 8, 16, 32];
 
+    /// <param name="all">How many chords the whole sheet has.</param>
+    /// <param name="steps">How many steps there are from its first chord to its last.</param>
     /// <returns>False when there are too few chords to go by.</returns>
     [SkipLocalsInit]
-    public static bool Read(ReadOnlySpan<Note> notes, Span<float> clues)
+    public static bool Read(ReadOnlySpan<Note> notes, int all, double steps, Span<float> clues)
     {
         // A chord is one number with a bit for each key, so its lowest and highest note take one instruction each.
         ref ulong chords = ref First(stackalloc ulong[Room]);
@@ -65,9 +65,8 @@ static class TempoClues
                 Vector128.NarrowWithSaturation(Next(ref times, i + 8), Next(ref times, i + 12))).StoreUnsafe(ref gap, i);
         Unsafe.Add(ref gap, n) = 0;
 
-        float total = notes.Length / size;
-        clues[0] = MathF.Log(total);
-        clues[PerStep] = MathF.Log(total / Math.Max((float)(notes[^1].Start - notes[0].Start), 1));
+        clues[0] = MathF.Log(all);
+        clues[1] = MathF.Log((float)(all / steps));
         clues[2] = MathF.Log(size);
         clues[3] = Sum(ref low, n) * each;
         clues[4] = Sum(ref top, n) * each;

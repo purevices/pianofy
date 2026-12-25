@@ -20,6 +20,15 @@ public sealed class SeekBar : FrameworkElement
 
     Song? measured;
     double[] bars = [];
+    double drawn;
+
+    double Place(Song song) => Math.Min(Player!.Position / song.Length, 1) * ActualWidth;
+
+    /// <summary>Follows the song. It takes a while to move by a pixel, so mostly there is nothing to draw.</summary>
+    public void Follow()
+    {
+        if (Player?.Song is { Length: > 0 } song && Math.Abs(Place(song) - drawn) >= 0.5) InvalidateVisual();
+    }
 
     public SeekBar() { Focusable = true; Cursor = Cursors.Hand; }
 
@@ -49,7 +58,7 @@ public sealed class SeekBar : FrameworkElement
             if (Player.LoopEnd is not null) dc.DrawRectangle(Fill, null, new(x2 - 2, 0, 2, h));
         }
 
-        double at = Player.Position / song.Length * w, step = w / count;
+        double at = drawn = Place(song), step = w / count;
         for (int i = 0; i < count; i++)
         {
             double bar = 3 + bars[i] * (h - 5);

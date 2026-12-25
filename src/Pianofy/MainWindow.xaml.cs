@@ -1,13 +1,16 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using Pianofy.Engine;
 
@@ -22,15 +25,22 @@ public partial class MainWindow : Window
     List<SongEntry> songs = [];
 
     SongEntry? current;
+    int lastListIndex = -1;
     string? sheetText;
     SongPrefs prefs = new();
     readonly TapTempo taps = new();
-    (double Bpm, double PerBeat, double Speed, string? Auto)? beforeGuess;
+    /// <summary>The song's real BPM, if someone had typed it in before they started tapping.</summary>
+    double tapBpm;
+    /// <summary>What Undo goes back to.</summary>
+    SongPrefs? beforeGuess;
     /// <summary>The guess menu is kept, with a function that fills in each row, because making it is the slowest part of opening it.</summary>
     ContextMenu? guessMenu;
-    readonly List<Action<double, double>> guessRows = [];
+    readonly List<Action<Song>> guessRows = [];
     TargetWindow? target;
     bool loading = true, mini;
+    /// <summary>The test tune is loaded in place of a song, and this one comes back after it.</summary>
+    bool testing;
+    SongEntry? beforeTest;
     Rect fullBounds;
     string? message;
     Button? capturing;
@@ -44,13 +54,15 @@ public partial class MainWindow : Window
         Sound.ItemsSource = sounds;
         Sound.SelectedItem = settings.Sound is { } chosen && sounds.Contains(chosen) ? chosen : sounds[0];
         synth = Pianos.Create((string)Sound.SelectedItem);
+        synth.Volume = settings.Muted ? 0 : settings.Volume;
         player = new Player(settings.SendKeys ? keyboard : synth);
         Roll.Player = Seek.Player = player;
-        Seek.Seeked += () => Roll.InvalidateVisual();
+        Seek.Seeked += OnFrame;
         player.Finished += () => Dispatcher.BeginInvoke(OnFinished);
         player.Failed += e => Dispatcher.BeginInvoke(() => message = e.Message);
 
-
+        FitWindowToScreen();
+        VersionText.Text = "v" + (typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "1.2.0");
         ShowSettings();
         BuildShortcutRows();
         loading = false;
@@ -59,12 +71,13 @@ public partial class MainWindow : Window
             Try(() => Library.AddStarterSongs(settings.Folder), "Couldn't create the song folder");
         RefreshSongs();
         LoadSong(settings.LastSong is { } last && File.Exists(last) ? EntryFor(last) : songs.FirstOrDefault());
+        if (AppSettings.LoadWarning is { } warn) message = warn;
         View(Source.All);
 
-        CompositionTarget.Rendering += (_, _) => OnFrame();
+        clock.Tick += (_, _) => OnFrame();
+        clock.Start();
         Activated += (_, _) => RefreshSongs();
         PreviewKeyDown += OnPreviewKey;
-        Native.UsePreciseTiming();
         if (!settings.SendKeys) synth.Open();
         player.Start();
     }
@@ -89,12 +102,35 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        if (!mini && WindowState == WindowState.Normal)
+        {
+            settings.WindowLeft = Left;
+            settings.WindowTop = Top;
+            settings.WindowWidth = Width;
+            settings.WindowHeight = Height;
+        }
+        clock.Stop();
+        listener?.Dispose();
         player.Dispose();
         synth.Dispose();
         UnregisterShortcuts();
-        settings.LastSong = current?.Path;
+        settings.LastSong = (testing ? beforeTest : current)?.Path;
+        Library.Mark(settings);
         try { settings.Save(); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
         base.OnClosed(e);
+    }
+
+    void FitWindowToScreen()
+    {
+        Rect area = SystemParameters.WorkArea;
+        double w = Math.Clamp(settings.WindowWidth ?? 1240, Math.Min(MinWidth, area.Width), area.Width);
+        double h = Math.Clamp(settings.WindowHeight ?? 820, Math.Min(MinHeight, area.Height), area.Height);
+        Width = w;
+        Height = h;
+        double left = settings.WindowLeft ?? (area.Left + (area.Width - w) / 2);
+        double top = settings.WindowTop ?? (area.Top + (area.Height - h) / 2);
+        Left = Math.Clamp(left, area.Left, Math.Max(area.Left, area.Right - w));
+        Top = Math.Clamp(top, area.Top, Math.Max(area.Top, area.Bottom - h));
     }
 
     void StyleTitleBar(Window w) => Native.StyleTitleBar(new WindowInteropHelper(w).EnsureHandle(), settings.Dark,
@@ -138,7 +174,7 @@ public partial class MainWindow : Window
             SizeToContent = SizeToContent.Manual;
             ResizeMode = ResizeMode.CanResize;
             (Left, Top, Width, Height) = (fullBounds.X, fullBounds.Y, fullBounds.Width, fullBounds.Height);
-            (MinWidth, MinHeight) = (1090, 680);
+            (MinWidth, MinHeight) = (1090, 600);
         }
         ShowToggles();
     }
@@ -149,8 +185,12 @@ public partial class MainWindow : Window
         List<string> files;
         try { files = Library.Scan(settings.Folder); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { message = "Couldn't read the song folder: " + e.Message; return; }
-        if (current is not null && !File.Exists(current.Path)) LoadSong(null);
-        if (files.SequenceEqual(songs.Select(s => s.Path))) return;
+        bool same = files.SequenceEqual(songs.Select(s => s.Path));
+        // Songs moved or renamed in File Explorer keep their playlists, their star and their settings.
+        var moved = same ? [] : Library.Relink(settings, files);
+        foreach (var (from, to) in moved) { entries.Remove(from); EntryFor(to).Favorite = settings.Favorites.Contains(to); }
+        if (current is not null && !File.Exists(current.Path)) LoadSong(moved.TryGetValue(current.Path, out string? now) ? EntryFor(now) : null);
+        if (same) return;
         songs = [.. files.Select(EntryFor)];
         ShowSources();
         ShowList();
@@ -163,6 +203,8 @@ public partial class MainWindow : Window
         // Clear the old song first, so a failed load cannot save its settings into another file.
         CommitFocusedField();
         SaveSpeed();
+        ForgetRecording();
+        testing = false;
         current = null;
         sheetText = null;
         prefs = new();
@@ -171,22 +213,31 @@ public partial class MainWindow : Window
         message = null;
         Song? song = null;
         if (entry is not null)
+        {
+            int idx = SongsOf(playingFrom).IndexOf(entry);
+            if (idx >= 0) lastListIndex = idx;
             try
             {
-                string? text = entry.IsMidi ? null : File.ReadAllText(entry.Path);
+                string? text = entry.IsMidi ? null : Library.ReadText(entry.Path);
                 prefs = Library.ReadPrefs(entry.Path, text, settings);
                 song = Library.Read(entry.Path, text, prefs);
                 sheetText = text;
                 current = entry;
                 bool untuned = prefs.Untuned, worked = Library.AutoTempo(song, prefs);
                 if (song.Notes.Length == 0) message = "This sheet has no notes. Use Edit to paste some in.";
-                else if (song.Skipped > 0) message = $"{song.Skipped} characters in this sheet are not piano keys and will be silent.";
-                else if (untuned && worked) message = $"Tempo set automatically: {prefs.Bpm} BPM.";
+                else if (song.Doubts is { } doubts) message = doubts;
+                else if (untuned && worked) message = prefs.Said switch
+                {
+                    (> 0 and var length, _) => $"The sheet says it lasts {Clock(length)}, so it does.",
+                    (_, > 0 and var bpm) => $"The sheet says {bpm:0.##} BPM, so that is its tempo.",
+                    _ => $"Tempo worked out: {prefs.Bpm:0.##} BPM. If it sounds wrong, tap along to the real song.",
+                };
             }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
             {
                 message = $"Couldn't open {entry.Name}: {e.Message}";
             }
+        }
         ShowSpeed();
         player.Load(song, CurrentSettings(newSeed: true));
         ShowSong();
@@ -196,10 +247,10 @@ public partial class MainWindow : Window
     {
         loading = true;
         var song = player.Song;
-        bool sheet = song is { IsMidi: false };
-        SongTitle.Text = song is null ? "Pick a song" : current!.Artist.Length > 0 ? $"{current.Name}, {current.Artist}" : current.Name;
+        bool sheet = song is { IsMidi: false } && !testing;
+        SongTitle.Text = testing ? "Test tune" : song is null ? "Pick a song" : current!.Artist.Length > 0 ? $"{current.Name}, {current.Artist}" : current.Name;
         NoteBox.Text = prefs.Note;
-        NoteBox.IsEnabled = FavButton.IsEnabled = song is not null;
+        NoteBox.IsEnabled = FavButton.IsEnabled = current is not null;
         PlayButton.IsEnabled = StopButton.IsEnabled = LoopButton.IsEnabled = song is { Notes.Length: > 0 };
         EditButton.IsEnabled = sheet;
         SheetTempo.Visibility = song is { IsMidi: true } ? Visibility.Collapsed : Visibility.Visible;
@@ -207,12 +258,15 @@ public partial class MainWindow : Window
         TapButton.Visibility = GuessButton.Visibility = SheetTempo.Visibility;
         MidiTempo.Visibility = song is { IsMidi: true } ? Visibility.Visible : Visibility.Collapsed;
         bool auto = sheet && prefs.Auto is not null && !song!.ChangesTempo;
-        Light(GuessButton, auto, "Text");
-        GuessButton.Content = auto ? "Auto" : "Guess";
+        Light(GuessButton, auto || listener is not null, "Text");
+        GuessButton.Content = listener is not null ? "Stop" : auto ? "Auto" : "Guess";
+        SureText.Text = auto && Library.Tempo(song!, prefs, prefs.Auto!) is var (_, _, sure) ? sure < 1 ? $"{Math.Round(sure * 20) * 5}% sure" : "from the sheet" : "";
         Bpm.Text = prefs.Bpm.ToString("0.##");
         PerBeat.Text = prefs.PerBeat.ToString("0.###");
         LengthBox.Text = song is null ? "" : Clock(song.Length * prefs.SlotSeconds);
-        Timing.SelectedIndex = prefs.Spaced ? 1 : 0;
+        RecordedItem.IsEnabled = prefs.Rhythm is not null; // Only hidden, the arrow keys could still choose it.
+        RecordedItem.Visibility = RecordedItem.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        Timing.SelectedIndex = song is { IsRecorded: true } ? 2 : prefs.Spaced ? 1 : 0;
         TransposeText.Text = prefs.Transpose.ToString("+0;\u22120;0");
         FavButton.Content = current?.Favorite == true ? "\uE735" : "\uE734";
         loading = false;
@@ -260,6 +314,7 @@ public partial class MainWindow : Window
         string? problem = null;
         foreach (string file in files)
         {
+            if (Recording.Is(file) && files.Length == 1) { MatchFile(file); return; }
             if (!File.Exists(file) || !Library.IsSong(file)) { problem = $"{Path.GetFileName(file)} is not a .txt or .mid file."; continue; }
             Try(() => { Directory.CreateDirectory(settings.Folder); last = Library.Import(file, settings.Folder); added.Add(last); }, "Couldn't import " + Path.GetFileName(file));
         }
@@ -343,13 +398,15 @@ public partial class MainWindow : Window
         if (Bpm.Text != prefs.Bpm.ToString("0.##") || PerBeat.Text != prefs.PerBeat.ToString("0.###"))
         {
             bool ok = TryNumber(Bpm.Text, 1, 2000, out double bpm) & TryNumber(PerBeat.Text, 0.05, 64, out double per);
+            string? next = null;
             if (ok)
             {
                 if (PerBeat.Text != prefs.PerBeat.ToString("0.###")) prefs.PerBeat = per;
                 // The real BPM of a song whose beat was only guessed: find the beat that goes with it.
-                else if (prefs.Auto is not null && player.Song is { } song && TempoGuess.Of(song) is { } guess) prefs.PerBeat = guess.PerBeatAt(bpm);
+                else if (prefs.Auto is not null && player.Song is { } song && Library.Tempo(song, new() { Said = (0, bpm) }, Genre.Automatic) is var (_, beat, sure))
+                    (prefs.PerBeat, next) = (beat, sure < 0.8 ? "BPM set. If the speed is still off, type the song's length or tap along." : null);
                 if (Bpm.Text != prefs.Bpm.ToString("0.##")) prefs.Bpm = bpm;
-                message = null;
+                message = next;
                 TempoChanged();
             }
             else message = "BPM must be 1 to 2000, and notes per beat 0.05 to 64.";
@@ -372,62 +429,94 @@ public partial class MainWindow : Window
 
     void TapClick(object s, RoutedEventArgs e)
     {
-        if (current is null) return;
-        double? step = taps.Tap(Environment.TickCount64 / 1000.0);
-        if (step is null) { message = $"Tap once for every note or chord. {TapTempo.Needed - taps.Count} more to go."; return; }
-        prefs.PerBeat = Math.Clamp(60 / (prefs.Bpm * step.Value), 0.05, 64);
+        if (current is null || player.Song is not { IsMidi: false } song) return;
+        double[] chords = [.. song.Notes.Select(n => n.Start).Distinct()];
+        if (chords.Length < TapTempo.Needed) { message = "There are too few notes here to tap along to."; return; }
+        var tapped = taps.Tap(Stopwatch.GetElapsedTime(0).TotalSeconds, chords);
+        if (taps.Count == 1) tapBpm = prefs.Auto is null ? prefs.Bpm : 0;
+        if (tapped is null) { message = $"Tap once for every note or chord. {TapTempo.Needed - taps.Count} more to go."; return; }
+        (prefs.Bpm, prefs.PerBeat) = Library.Tapped(song, prefs, tapped.Value, tapBpm);
         TempoChanged();
         ShowSong();
         message = taps.Count < 16 ? $"Speed set from {taps.Count} taps. Keep going to 16 for the best result." : $"Speed set from {taps.Count} taps.";
     }
 
-    /// <summary>Lists what this song's tempo would be as each kind of music.</summary>
+    /// <summary>Lists what this song's tempo would be as each kind of music, and the ways to make it exact.</summary>
     void GuessClick(object s, RoutedEventArgs e)
     {
+        if (listener is not null) { StopListening(); return; }
         if (current is null || player.Song is not { IsMidi: false } song) return;
-        if (song.ChangesTempo) { message = "This sheet already sets its tempo with #BPM lines."; return; }
-        if (TempoGuess.Of(song) is not { } guess) { message = "There are too few notes here to guess from."; return; }
+        if (guessMenu is null) MakeGuessMenu();
+        // Guesses go by how the sheet is typed, also while it is played with the rhythm of a recording.
+        if (song.IsRecorded) song = PlainSheet();
+        foreach (var show in guessRows) show(song);
+        guessMenu!.IsOpen = true;
+    }
 
-        if (guessMenu is null)
-        {
-            guessRows.Clear();
-            guessMenu = new() { PlacementTarget = GuessButton, Placement = PlacementMode.Top, HorizontalOffset = -16 };
-            foreach (var genre in Genre.All)
-                AddRow(genre.Name, () =>
-                {
-                    var before = beforeGuess ?? (prefs.Bpm, prefs.PerBeat, Speed.Value / 100, prefs.Auto);
-                    var (bpm, perBeat) = TempoGuess.Of(player.Song!)!.Value.As(genre);
-                    SetTempo(bpm, perBeat, 1, genre.Name);
-                    beforeGuess = before;
-                    message = $"Guessed {bpm} BPM from the notes.";
-                });
-            AddRow("Undo guess", () =>
+    void MakeGuessMenu()
+    {
+        guessRows.Clear();
+        guessMenu = new() { PlacementTarget = GuessButton, Placement = PlacementMode.Top, HorizontalOffset = -16 };
+        foreach (var genre in Genre.All)
+            AddRow(genre.Name, song => Library.Tempo(song, prefs, genre.Name) is var (bpm, perBeat, _) ? (bpm, perBeat) : null, (bpm, perBeat) =>
             {
-                if (beforeGuess is var (bpm, perBeat, speed, auto)) SetTempo(bpm, perBeat, speed, auto);
-                message = null;
+                var before = beforeGuess ?? prefs.Copy();
+                SetTempo(bpm, perBeat, genre.Name);
+                beforeGuess = before;
+                message = $"Worked out {bpm:0.##} BPM from the notes{(genre.Name == Genre.Automatic && Library.Known(current!.Path) is not null ? " and the real song's length" : "")}.";
             });
-        }
-        foreach (var (genre, show) in Genre.All.Zip(guessRows)) { var (bpm, perBeat) = guess.As(genre); show(bpm, perBeat); }
-        if (beforeGuess is var (oldBpm, oldPerBeat, _, _)) guessRows[^1](oldBpm, oldPerBeat);
-        ((MenuItem)guessMenu.Items[^1]!).Visibility = beforeGuess is null ? Visibility.Collapsed : Visibility.Visible;
-        guessMenu.IsOpen = true;
-
-        void AddRow(string name, Action pick)
+        guessMenu.Items.Add(new Separator());
+        // How long the recording lasts is all that is known, so the BPM is still a guess, but the speed is not.
+        AddRow("Same length as the recording", song => (pickedSeconds > 0 ? pickedSeconds : Library.Known(song.Path)?.Seconds ?? 0) is > 0 and var seconds
+            && Library.Tempo(song, new() { Said = (seconds, 0) }, Genre.Automatic) is var (bpm, perBeat, _) ? (bpm, perBeat) : null, (bpm, perBeat) =>
         {
-            var row = new DockPanel { Width = 290 };
+            prefs.Recorded = false;
+            SetTempo(bpm, perBeat, null);
+            message = "This song now lasts as long as its recording.";
+        });
+        AddAction("Match a recording or MIDI file", "Finds every chord of the sheet in it, which gives the exact tempo and the real rhythm", PickRecording);
+        AddAction("Listen to the song", "Does the same with whatever this PC plays, like a video in your browser. The sound is not saved.", Listen);
+        AddRow("Keep this tempo", _ => prefs.Auto is null ? null : (prefs.Bpm, prefs.PerBeat), (_, _) =>
+        {
+            TempoChanged();
+            ShowSong();
+            message = "This tempo stays until you change it.";
+        });
+        AddRow("Undo guess", _ => beforeGuess is { } old ? (old.Bpm, old.PerBeat) : null, (_, _) =>
+        {
+            if (beforeGuess is not { } old) return;
+            (prefs.Spaced, prefs.Recorded, prefs.Rhythm) = (old.Spaced, old.Recorded, old.Rhythm);
+            SetTempo(old.Bpm, old.PerBeat, old.Auto, old.Speed);
+            message = null;
+        }, () => Library.Read(current!.Path, sheetText, beforeGuess!));
+
+        void AddAction(string name, string does, Action run)
+        {
+            var item = new MenuItem { Header = name, ToolTip = does };
+            item.Click += (_, _) => run();
+            guessMenu.Items.Add(item);
+        }
+
+        // The row hides when there is no such tempo for the song.
+        void AddRow(string name, Func<Song, (double Bpm, double PerBeat)?> tempo, Action<double, double> pick, Func<Song>? spaced = null)
+        {
+            var row = new DockPanel { MinWidth = 300 };
             var tick = new TextBlock { Width = 24, TextAlignment = TextAlignment.Right, FontFamily = (FontFamily)FindResource("Icons"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
-            var (length, tempo) = (Value(48), Value(80));
-            foreach (var part in new[] { tick, length, tempo }) { DockPanel.SetDock(part, Dock.Right); row.Children.Add(part); }
+            var (length, bpm) = (Value(48), Value(80));
+            foreach (var part in new[] { tick, length, bpm }) { DockPanel.SetDock(part, Dock.Right); row.Children.Add(part); }
             row.Children.Add(new TextBlock { Text = name });
             var item = new MenuItem { Header = row };
-            item.Click += (_, _) => pick();
+            item.Click += (_, _) => { if (player.Song is { } song && tempo(song.IsRecorded ? PlainSheet() : song) is var (bpm, perBeat)) pick(bpm, perBeat); };
             guessMenu.Items.Add(item);
-            guessRows.Add((bpm, perBeat) =>
+            guessRows.Add(song =>
             {
+                item.Visibility = Visibility.Collapsed;
+                if (song.ChangesTempo || tempo(song) is not var (beats, perBeat)) return;
+                item.Visibility = Visibility.Visible;
                 tick.Text = name == prefs.Auto ? "\uE73E" : "";
-                tempo.Text = $"{bpm:0.##} BPM";
-                length.Text = Clock(player.Song!.Length * 60 / (bpm * perBeat));
-                AutomationProperties.SetName(item, $"{name}, {tempo.Text}, {length.Text}");
+                bpm.Text = $"{beats:0.##} BPM";
+                length.Text = Clock((spaced?.Invoke() ?? song).Length * 60 / (beats * perBeat));
+                AutomationProperties.SetName(item, $"{name}, {bpm.Text}, {length.Text}");
             });
         }
 
@@ -439,9 +528,11 @@ public partial class MainWindow : Window
         }
     }
 
-    void SetTempo(double bpm, double perBeat, double speed, string? auto)
+    void SetTempo(double bpm, double perBeat, string? auto, double speed = 1)
     {
         (prefs.Bpm, prefs.PerBeat, prefs.Speed) = (bpm, perBeat, speed);
+        // A tempo from the notes goes with how they are typed.
+        if (auto is not null) prefs.Recorded = false;
         ShowSpeed();
         TempoChanged(auto);
         ShowSong();
@@ -461,7 +552,7 @@ public partial class MainWindow : Window
         prefs.Auto = auto;
         beforeGuess = null;
         SavePrefs();
-        if (player.Song is { ChangesTempo: true }) Reparse(); else player.Apply(CurrentSettings());
+        if (player.Song is { } song && Library.IsStale(song, prefs)) Reparse(); else player.Apply(CurrentSettings());
     }
 
     /// <summary>Rereads the sheet when its slot positions change, which starts the song over.</summary>
@@ -471,12 +562,11 @@ public partial class MainWindow : Window
     {
         if (loading || current is null || player.Song is not { } song) return;
         double seconds = song.Length * prefs.SlotSeconds;
-        prefs.Spaced = Timing.SelectedIndex == 1;
+        (prefs.Spaced, prefs.Recorded) = (Timing.SelectedIndex > 0, Timing.SelectedIndex == 2);
         beforeGuess = null;
         message = null;
         song = Library.Read(current.Path, sheetText, prefs);
-        // The rhythm changes but the song should still last as long.
-        if (!Library.AutoTempo(song, prefs) && seconds > 0) prefs.PerBeat = Math.Clamp(song.Length * 60 / (prefs.Bpm * seconds), 0.05, 64);
+        Library.Respace(song, prefs, seconds);
         SavePrefs();
         player.Load(song, CurrentSettings());
         ShowSong();
@@ -494,10 +584,13 @@ public partial class MainWindow : Window
         ShowSong();
     }
 
-    PlaySettings CurrentSettings(bool newSeed = false) => new(
+    // Our own piano has every key and a real pedal. Only games are short of them.
+    PlaySettings CurrentSettings(bool newSeed = false) => testing ? TestTune.Settings(settings.Fps, settings.Pedal, settings.Loudness) : new(
         UnitSeconds: current?.IsMidi == true ? 1 : prefs.SlotSeconds,
         Speed: Speed.Value / 100, Hold: settings.Hold, Feel: settings.Feel, Mistakes: settings.Mistakes,
-        Transpose: prefs.Transpose, Seed: newSeed ? Random.Shared.Next() : player.Settings.Seed, Expressive: settings.Expressive);
+        Transpose: prefs.Transpose, Seed: newSeed ? Random.Shared.Next() : player.Settings.Seed,
+        Strength: settings.Strength, Sustain: settings.SendKeys ? settings.Pedal != GamePedal.None : settings.Strength > 0,
+        Fps: settings.Fps, Wide: !settings.SendKeys || settings.Wide, Pedal: settings.Pedal, Loudness: settings.Loudness);
 
     // ---- app settings ----
     void ShowSettings()
@@ -506,9 +599,14 @@ public partial class MainWindow : Window
         Mistakes.Value = settings.Mistakes * 100;
         Hold.Value = settings.Hold * 100;
         CountIn.Value = settings.CountIn;
-        ShiftHold.Value = settings.ShiftMs;
+        VolumeSlider.Value = settings.Volume * 100;
         FocusBox.IsChecked = settings.RequireFocus;
-        ExpressiveBox.IsChecked = settings.Expressive;
+        PedalChoice.SelectedIndex = (int)settings.Pedal;
+        WideBox.IsChecked = settings.Wide;
+        LoudBox.IsChecked = settings.Loudness;
+        var rates = FpsChoices.Children.OfType<RadioButton>();
+        rates.MinBy(r => Math.Abs(Rate(r) - settings.Fps))!.IsChecked = true;
+        Strength.Value = settings.Strength * 100;
         (settings.SendKeys ? KeysMode : ListenMode).IsChecked = true;
         ShowOutputRow();
         ShowSettingText();
@@ -522,9 +620,12 @@ public partial class MainWindow : Window
         MistakesText.Text = $"{Mistakes.Value:0}%";
         HoldText.Text = $"{Hold.Value:0}%";
         CountText.Text = $"{CountIn.Value:0} s";
-        ShiftText.Text = $"{ShiftHold.Value:0} ms";
+        StrengthText.Text = $"{Strength.Value:0}%";
+        VolumeText.Text = settings.Muted ? "0%" : $"{settings.Volume * 100:0}%";
+        MuteButton.Content = settings.Muted || settings.Volume <= 0 ? "\uE74F" : "\uE767";
+        MuteButton.ToolTip = settings.Muted ? "Unmute" : "Mute";
         keyboard.RequireFocus = settings.RequireFocus;
-        keyboard.ShiftMs = settings.ShiftMs;
+        synth.Volume = settings.Muted ? 0 : settings.Volume;
     }
 
     void ShowToggles()
@@ -540,7 +641,7 @@ public partial class MainWindow : Window
         RepeatButton.Content = settings.Repeat == RepeatMode.One ? "\uE8ED" : "\uE8EE";
         Light(RepeatButton, settings.Repeat != RepeatMode.Off);
         RepeatButton.ToolTip = settings.Repeat switch { RepeatMode.One => "Repeating this song", RepeatMode.All => "Repeating the whole list", _ => "Repeat is off" };
-        player?.RepeatSong = settings.Repeat == RepeatMode.One;
+        player?.RepeatSong = settings.Repeat == RepeatMode.One && !testing;
     }
 
     static void Light(Button button, bool on, string off = "Muted")
@@ -555,15 +656,10 @@ public partial class MainWindow : Window
         settings.Feel = Feel.Value / 100;
         settings.Mistakes = Mistakes.Value / 100;
         settings.Hold = Hold.Value / 100;
+        settings.Strength = Strength.Value / 100;
         ShowSettingText();
         player.Apply(CurrentSettings());
         Redraw();
-    }
-
-    void ExpressiveChanged(object s, RoutedEventArgs e)
-    {
-        settings.Expressive = ExpressiveBox.IsChecked == true;
-        player.Apply(CurrentSettings());
     }
 
     void WindowSettingChanged(object s, RoutedEventArgs e)
@@ -571,28 +667,107 @@ public partial class MainWindow : Window
         if (loading) return;
         settings.RequireFocus = FocusBox.IsChecked == true;
         settings.CountIn = (int)CountIn.Value;
-        settings.ShiftMs = (int)ShiftHold.Value;
         ShowSettingText();
+    }
+
+    static int Rate(RadioButton choice) => int.Parse((string)choice.Content, CultureInfo.InvariantCulture);
+
+    void GameSettingChanged(object s, RoutedEventArgs e)
+    {
+        if (loading) return;
+        settings.Fps = Rate(FpsChoices.Children.OfType<RadioButton>().First(r => r.IsChecked == true));
+        settings.Pedal = (GamePedal)PedalChoice.SelectedIndex;
+        settings.Wide = WideBox.IsChecked == true;
+        settings.Loudness = LoudBox.IsChecked == true;
+        player.Apply(CurrentSettings());
+        Redraw();
+    }
+
+    /// <summary>Plays something into the game that goes wrong in a way anyone can hear when the frame rate is set too high.</summary>
+    void TestClick(object s, RoutedEventArgs e)
+    {
+        SettingsPopup.IsOpen = false;
+        KeysMode.IsChecked = true;
+        var before = testing ? beforeTest : current;
+        LoadSong(null);
+        (testing, beforeTest) = (true, before);
+        player.Load(TestTune.Song, CurrentSettings());
+        ShowSong();
+        ShowToggles();
+        Play();
+        message ??= "Wrong or missing notes? Choose fewer frames a second in Settings.";
+        OnFrame();
+    }
+
+    void EndTest()
+    {
+        if (!testing) return;
+        LoadSong(beforeTest is { } song && File.Exists(song.Path) ? song : null);
+        ShowToggles();
     }
 
     void CycleRepeat(object s, RoutedEventArgs e) { settings.Repeat = (RepeatMode)(((int)settings.Repeat + 1) % 3); ShowToggles(); }
 
+    void VolumeChanged(object s, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (loading) return;
+        settings.Volume = VolumeSlider.Value / 100;
+        if (settings.Volume > 0 && settings.Muted) settings.Muted = false;
+        ShowSettingText();
+    }
+
+    void ToggleMute(object s, RoutedEventArgs e)
+    {
+        settings.Muted = !settings.Muted;
+        ShowSettingText();
+    }
+
+    void OpenWebsite(object s, RoutedEventArgs e) => OpenUrl("https://purevices.github.io/pianofy/");
+    void OpenIssues(object s, RoutedEventArgs e) => OpenUrl("https://github.com/purevices/pianofy/issues");
+    void OpenUrl(string url)
+    {
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
+        catch (Win32Exception) { message = "Couldn't open your browser."; }
+    }
+
     void OpenSettings(object s, RoutedEventArgs e) => SettingsPopup.IsOpen = true;
+    /// <summary>Otherwise Tab would go on in the window behind it, and nobody could get in without a mouse.</summary>
+    void SettingsOpened(object? s, EventArgs e) => SettingsPanel.Focus();
+    void SettingsKey(object s, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        SettingsPopup.IsOpen = false;
+        SettingsButton.Focus();
+        e.Handled = true;
+    }
 
     // ---- target window ----
     void RefreshTargets(object? s, EventArgs e)
     {
         loading = true;
         var items = new List<object> { "Any window I click" };
-        items.AddRange(Native.Windows());
-        Target.ItemsSource = items;
-        Target.SelectedItem = items.OfType<TargetWindow>().FirstOrDefault(w => w.Handle == target?.Handle) ?? items[0];
+        items.AddRange(Native.Windows().OrderBy(w => w.Title, StringComparer.CurrentCultureIgnoreCase));
+        var found = items.OfType<TargetWindow>().FirstOrDefault(w => w.Handle == target?.Handle);
+        if (found is null && settings.TargetProcess is not null)
+        {
+            string missing = $"{settings.TargetTitle} (not open)";
+            items.Insert(1, missing);
+            Target.ItemsSource = items;
+            Target.SelectedItem = missing;
+        }
+        else
+        {
+            Target.ItemsSource = items;
+            Target.SelectedItem = found ?? items[0];
+        }
         loading = false;
     }
 
     void TargetChanged(object s, SelectionChangedEventArgs e)
     {
         if (loading) return;
+        if (Target.SelectedItem is string text && text.EndsWith(" (not open)", StringComparison.Ordinal)) return;
+        keyboard.ClearLock();
         SetTarget(Target.SelectedItem as TargetWindow);
         settings.TargetTitle = target?.Title;
         settings.TargetProcess = target?.Process;
@@ -605,8 +780,7 @@ public partial class MainWindow : Window
     void FindTarget()
     {
         if (settings.TargetProcess is null || (target is not null && Native.IsWindow(target.Handle))) return;
-        SetTarget(Native.Windows().Where(w => w.Process == settings.TargetProcess)
-            .OrderByDescending(w => w.Title == settings.TargetTitle).FirstOrDefault());
+        SetTarget(TargetWindow.Again(Native.Windows(), settings.TargetProcess, settings.TargetTitle ?? ""));
         RefreshTargets(null, EventArgs.Empty);
     }
 
@@ -615,14 +789,26 @@ public partial class MainWindow : Window
         if (loading) return;
         settings.SendKeys = KeysMode.IsChecked == true;
         if (player.State is not (PlayState.Stopped or PlayState.Paused)) player.Pause();
+        if (testing) EndTest();
         if (!settings.SendKeys) synth.Open();
-        player.SetOutput(settings.SendKeys ? keyboard : synth);
+        player.SetOutput(settings.SendKeys ? keyboard : synth, CurrentSettings());
+        if (settings.SendKeys) ForgetPiano();
         ShowOutputRow();
+        Redraw();
+    }
+
+    /// <summary>Lets go of the piano recordings, 16 to 219 MB that a game has better use for. Loading them again takes about 0.1 seconds.</summary>
+    void ForgetPiano()
+    {
+        synth.Dispose();
+        synth = Pianos.Create((string)Sound.SelectedItem);
+        synth.Volume = settings.Muted ? 0 : settings.Volume;
+        Task.Run(() => GC.Collect(2, GCCollectionMode.Aggressive, true, true));
     }
 
     void ShowOutputRow()
     {
-        SoundRow.Visibility = settings.SendKeys ? Visibility.Collapsed : Visibility.Visible;
+        SoundRow.Visibility = VolumeRow.Visibility = settings.SendKeys ? Visibility.Collapsed : Visibility.Visible;
         TargetRow.Visibility = settings.SendKeys ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -633,40 +819,48 @@ public partial class MainWindow : Window
         settings.Sound = (string)Sound.SelectedItem;
         var old = synth;
         synth = Pianos.Create(settings.Sound);
+        synth.Volume = settings.Muted ? 0 : settings.Volume;
         message = null;
         if (!settings.SendKeys)
         {
             synth.Open();
-            player.SetOutput(synth);
+            player.SetOutput(synth, CurrentSettings());
         }
         old.Dispose();
     }
 
     // ---- transport ----
     void PlayClick(object s, RoutedEventArgs e) => TogglePlay();
-    void StopClick(object s, RoutedEventArgs e) => player.Stop();
+    void StopClick(object s, RoutedEventArgs e) => Stop();
+    void Stop() { player.Stop(); keyboard.ClearLock(); EndTest(); OnFrame(); }
     void Previous(object s, RoutedEventArgs e)
     {
         if (player.Position > 3 * player.Settings.UnitsPerSecond) player.Seek(0); else Step(-1);
+        OnFrame();
     }
     void Next(object s, RoutedEventArgs e) => Step(1);
 
     void TogglePlay()
     {
         if (player.State is PlayState.Stopped or PlayState.Paused) Play(); else player.Pause();
+        OnFrame();
     }
 
     void Play()
     {
         CommitFocusedField();
+        if (listener is not null) StopListening();
         message = null;
         if (!settings.SendKeys) { player.Play(); return; }
         FindTarget();
         if (settings.TargetProcess is not null && target is null)
         {
-            message = $"{settings.TargetTitle} isn't open. Start it, or choose another window.";
+            message = $"{settings.TargetTitle} isn't open. Start it, or choose another window under Play into.";
             return;
         }
+        if (target is not null && Native.IsWindowElevated(target.Handle))
+            message = $"{target.Title} runs as administrator, so Windows blocks key presses to it.";
+        else if (Native.CapsLock()) message = "Caps Lock is on, which some games read as Shift.";
         bool fromHere = Native.OwnWindowFocused();
         if (fromHere && target is not null) Native.Activate(target.Handle);
         player.Play(fromHere ? settings.CountIn : 0);
@@ -677,22 +871,28 @@ public partial class MainWindow : Window
         var list = SongsOf(playingFrom);
         if (list.Count == 0) return;
         bool playing = player.State is PlayState.Playing or PlayState.Waiting or PlayState.CountIn;
-        int at = current is null ? -1 : list.IndexOf(current);
+        int at = current is null ? lastListIndex : list.IndexOf(current);
         var next = list[((at < 0 ? 0 : at + by) + list.Count) % list.Count];
         LoadSong(next);
         ShowList();
         if (shown.Contains(next)) Songs.ScrollIntoView(next);
-        if (playing) player.Play();
+        if (playing)
+        {
+            if (settings.SendKeys && target is not null) Native.Activate(target.Handle);
+            player.Play();
+        }
     }
 
     void OnFinished()
     {
         // The user may have started something else before this message arrived.
-        if (player.State != PlayState.Stopped || current is null) return;
+        if (player.State != PlayState.Stopped) return;
+        if (testing) { EndTest(); message = "Did that sound right? If not, choose fewer frames a second in Settings, and turn off Shift Lock in Roblox."; return; }
+        if (current is null) return;
         // A playlist plays through on its own. The whole library only does so when repeat is on.
         var list = SongsOf(playingFrom);
         bool more = playingFrom != Source.All && list.IndexOf(current) is >= 0 and var at && at < list.Count - 1;
-        if (settings.Repeat != RepeatMode.All && !more) return;
+        if (settings.Repeat != RepeatMode.All && !more) { keyboard.ClearLock(); return; }
         Step(1);
         player.Play();
     }
@@ -711,10 +911,41 @@ public partial class MainWindow : Window
 
     // ---- display ----
     PlayState shownState = (PlayState)(-1);
+    double shownAt;
+    /// <summary>Keeps the text up to date. Ten times a second is plenty for that, and costs next to nothing while nothing moves.</summary>
+    readonly DispatcherTimer clock = new(DispatcherPriority.Normal) { Interval = Resting };
+    static readonly TimeSpan Resting = TimeSpan.FromMilliseconds(100), Behind = TimeSpan.FromMilliseconds(33);
+    bool smooth;
+
+    /// <summary>Draws every frame the screen can show, but only while there is movement and someone looking at it.</summary>
+    void SetPace(bool moving)
+    {
+        bool front = IsActive || !settings.SendKeys;
+        var pace = moving && !front && WindowState != WindowState.Minimized ? Behind : Resting;
+        if (clock.Interval != pace) clock.Interval = pace;
+        if (smooth == (moving && front)) return;
+        smooth = !smooth;
+        if (smooth) CompositionTarget.Rendering += EachFrame; else CompositionTarget.Rendering -= EachFrame;
+    }
+
+    /// <summary>A screen can show 240 frames a second. Half of that looks as smooth, and costs half as much.</summary>
+    void EachFrame(object? s, EventArgs e)
+    {
+        var at = ((RenderingEventArgs)e).RenderingTime;
+        if (at - lastFrame < LeastFrame) return;
+        lastFrame = at;
+        OnFrame();
+    }
+
+    static readonly TimeSpan LeastFrame = TimeSpan.FromMilliseconds(6);
+    TimeSpan lastFrame;
 
     void OnFrame()
     {
+        if (listener is not null) KeepListening();
+        KeepShortcuts();
         var state = player.State;
+        SetPace(state is PlayState.Playing or PlayState.CountIn);
         if (state != shownState)
         {
             shownState = state;
@@ -724,28 +955,47 @@ public partial class MainWindow : Window
             AutomationProperties.SetName(PlayButton, active ? "Pause" : "Play");
             Redraw();
         }
-        if (state == PlayState.Playing) Redraw();
+        if (state == PlayState.Playing || player.Position != shownAt) { shownAt = player.Position; Roll.InvalidateVisual(); Seek.Follow(); }
         Set(BigCount, state == PlayState.CountIn ? Math.Ceiling(player.CountInLeft).ToString("0") : "");
         Set(Status, StatusText(state));
-        double rate = player.Settings.UnitsPerSecond;
-        Set(Time, $"{Clock(player.Position / rate)} / {Clock((player.Song?.Length ?? 0) / rate)}");
+        double rate = player.Settings.UnitsPerSecond, length = player.Song?.Length ?? 0;
+        // The last chord can ring on a little past the end.
+        Set(Time, $"{Clock(Math.Min(player.Position, length) / rate)} / {Clock(length / rate)}");
     }
 
-    static void Set(TextBlock block, string text) { if (block.Text != text) block.Text = text; }
+    static void Set(TextBlock block, string text)
+    {
+        if (block.Text == text) return;
+        block.Text = text;
+        if (AutomationProperties.GetLiveSetting(block) != AutomationLiveSetting.Off)
+            UIElementAutomationPeer.FromElement(block)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
 
     string StatusText(PlayState state)
     {
-        string where = target?.Title ?? "the window you click";
+        if (listener is not null) return ListeningText();
+        nint active = keyboard.ActiveTarget;
+        string where = target?.Title ?? About(active)?.Title ?? "the window you click";
         return state switch
         {
             PlayState.CountIn => $"Starting in {Math.Ceiling(player.CountInLeft):0}" + (target is null ? ". Click the window to play into." : ""),
             PlayState.Waiting when !settings.SendKeys => "Starting the piano sound",
+            PlayState.Waiting when active != 0 && active == Native.GetForegroundWindow() && Native.ShortcutKeyDown() => "Waiting until Ctrl, Alt or the Windows key is let go",
             PlayState.Waiting => $"Waiting for {where} to be in front",
             _ when message is not null => message,
-            PlayState.Playing => settings.SendKeys ? "Pressing keys" : "Playing here",
+            PlayState.Playing => settings.SendKeys ? (active != 0 ? $"Pressing keys into {where}" : "Pressing keys") : "Playing here",
             PlayState.Paused => "Paused",
             _ => player.Song is null ? "" : $"{player.Song.Notes.Length:N0} notes",
         };
+    }
+
+    (nint Window, TargetWindow? Is, long At) described;
+    /// <summary>Asking Windows about a window is slow, so the answer is kept for a second.</summary>
+    TargetWindow? About(nint window)
+    {
+        if (window == 0) return null;
+        if (described.Window != window || Environment.TickCount64 - described.At > 1000) described = (window, Native.Describe(window), Environment.TickCount64);
+        return described.Is;
     }
 
     void Redraw() { Roll.InvalidateVisual(); Seek.InvalidateVisual(); }
@@ -768,7 +1018,9 @@ public partial class MainWindow : Window
     }
 
     internal static bool TryNumber(string text, double min, double max, out double value) =>
-        double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value) && value >= min && value <= max;
+        (double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value)
+         || double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+        && value >= min && value <= max;
 
     void Try(Action action, string problem)
     {
@@ -780,7 +1032,7 @@ public partial class MainWindow : Window
     (string Name, Func<Shortcut> Get, Action<Shortcut> Set, Action Run)[] Shortcuts =>
     [
         ("Play or pause", () => settings.PlayKey, k => settings.PlayKey = k, TogglePlay),
-        ("Stop", () => settings.StopKey, k => settings.StopKey = k, player.Stop),
+        ("Stop", () => settings.StopKey, k => settings.StopKey = k, Stop),
         ("Slower", () => settings.SlowerKey, k => settings.SlowerKey = k, () => Speed.Value -= 5),
         ("Faster", () => settings.FasterKey, k => settings.FasterKey = k, () => Speed.Value += 5),
         ("Previous song", () => settings.PreviousKey, k => settings.PreviousKey = k, () => Previous(this, new())),
@@ -835,25 +1087,53 @@ public partial class MainWindow : Window
         RegisterShortcuts();
     }
 
-    void UnregisterShortcuts() { for (int i = 1; i <= Shortcuts.Length; i++) Native.UnregisterHotKey(handle, i); }
+    bool holding;
+    string taken = "";
+
+    /// <summary>Holds the shortcut keys only where they are of use. Everywhere else they belong to the other programs.</summary>
+    void KeepShortcuts()
+    {
+        if (capturing is not null || holding == ShortcutsWanted()) return;
+        if (holding) UnregisterShortcuts(); else RegisterShortcuts();
+    }
+
+    bool ShortcutsWanted()
+    {
+        bool anywhere = !settings.SendKeys || !settings.RequireFocus;
+        if (Native.OwnWindowFocused() || anywhere && player.State != PlayState.Stopped) return true;
+        nint front = Native.GetForegroundWindow(), game = keyboard.ActiveTarget;
+        if (Native.IsWindow(game)) return front == game;
+        // The game isn't open, or was started again since, so go by the program. Without one, any window can be the game.
+        return settings.TargetProcess is null ? settings.SendKeys : About(front)?.Process == settings.TargetProcess;
+    }
+
+    void UnregisterShortcuts() { holding = false; for (int i = 1; i <= Shortcuts.Length; i++) Native.UnregisterHotKey(handle, i); }
 
     void RegisterShortcuts()
     {
         UnregisterShortcuts();
-        var taken = new List<string>();
+        holding = true;
+        var refused = new List<string>();
         for (int i = 0; i < Shortcuts.Length; i++)
         {
             var k = Shortcuts[i].Get();
             // WPF's modifier values match the ones RegisterHotKey wants. 0x4000 ignores key repeat.
             if (!Native.RegisterHotKey(handle, i + 1, (uint)k.Modifiers | 0x4000, (uint)KeyInterop.VirtualKeyFromKey(k.Key)))
-                taken.Add(k.ToString());
+                refused.Add(k.ToString());
         }
-        if (taken.Count > 0) message = ShortcutInfo.Text = $"{string.Join(", ", taken)} is used by another app. Pick a different shortcut in Settings.";
+        // This runs again and again, but once is enough to say it.
+        string before = taken;
+        taken = string.Join(", ", refused);
+        if (taken != "" && taken != before) message = ShortcutInfo.Text = $"{taken} is used by another app. Pick a different shortcut in Settings.";
     }
+
+    /// <summary>What a second Pianofy says before it closes again.</summary>
+    static readonly int ShowYourself = (int)Native.RegisterWindowMessage(AppSettings.Id);
 
     nint OnMessage(nint window, int msg, nint wParam, nint lParam, ref bool handled)
     {
         if (msg == 0x0312 && wParam >= 1 && wParam <= Shortcuts.Length) { Shortcuts[(int)wParam - 1].Run(); handled = true; }
+        else if (msg == ShowYourself) { Native.Activate(handle); handled = true; }
         return 0;
     }
 

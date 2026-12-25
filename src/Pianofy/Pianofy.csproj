@@ -8,7 +8,9 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationIcon>pianofy.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
+    <!-- .NET comes with the app, so nobody has to install it first. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- These and UseNls below only make the app open sooner: code compiled ahead, no profiling or event log, and the language data Windows already has. -->
     <PublishReadyToRun>true</PublishReadyToRun>
     <TieredPGO>false</TieredPGO>
@@ -16,9 +18,12 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="MeltySynth" Version="2.4.1" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
     <!-- Too big for GitHub: run sounds\get-sounds.ps1 first. Without them only the Windows sound is offered. -->
     <None Include="..\..\sounds\*.sf2;..\..\sounds\CREDITS.txt" Link="Sounds\%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- Next to the app like the sounds, so it is only read when a song is looked up. -->
+    <None Include="Songs.bin" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.Globalization.UseNls" Value="true" />

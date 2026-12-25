@@ -16,19 +16,30 @@ public static class MidiReader
 
     static Song Parse(string title, string path, byte[] d)
     {
-        if (d.Length < 14 || !Tag(d, 0, "MThd")) throw new InvalidDataException("This is not a MIDI file.");
-        int division = (d[12] << 8) | d[13];
+        // An RMI file is a MIDI file with something in front.
+        int head = d.AsSpan(0, Math.Min(d.Length, 256)).IndexOf("MThd"u8);
+        if (head < 0 || d.Length < head + 14) throw new InvalidDataException("This is not a MIDI file.");
+        int tracks = (d[head + 10] << 8) | d[head + 11], division = (d[head + 12] << 8) | d[head + 13];
         if (division == 0) throw new InvalidDataException("This MIDI file has no timing information.");
 
         var raw = new List<(long On, long Off, int Pitch, int Velocity)>();
         var pedals = new List<(long Tick, int Channel, bool Down)>();
         var tempos = new List<(long Tick, int Micros)>();
-        int p = 8 + Int32(d, 4);
+        int p = head + 8 + Int32(d, head + 4), read = 0;
         while (p + 8 <= d.Length)
         {
             int length = Int32(d, p + 4), start = p + 8;
-            if (length < 0 || start + length > d.Length) throw new InvalidDataException("This MIDI file is damaged or incomplete.");
-            if (Tag(d, p, "MTrk")) ReadTrack(d, start, start + length, raw, tempos, pedals);
+            bool isTrack = d.AsSpan(p, 4).SequenceEqual("MTrk"u8);
+            if (length < 0 || length > d.Length - start)
+            {
+                if (read >= tracks && !isTrack) break; // Something else behind the music.
+                throw new InvalidDataException("This MIDI file is damaged or incomplete.");
+            }
+            if (isTrack)
+            {
+                ReadTrack(d, start, start + length, raw, tempos, pedals);
+                read++;
+            }
             p = start + length;
         }
 
@@ -64,20 +75,22 @@ public static class MidiReader
     static void ReadTrack(byte[] d, int p, int end, List<(long, long, int, int)> notes, List<(long, int)> tempos, List<(long, int, bool)> pedals)
     {
         long tick = 0;
-        int status = 0;
+        int last = 0;
         var open = new Dictionary<int, Queue<(long Tick, int Velocity)>>();
 
         int VarInt()
         {
             int v = 0, b;
-            do { b = d[p++]; v = (v << 7) | (b & 0x7F); } while ((b & 0x80) != 0);
+            do { b = d[p++]; v = ((v << 7) | (b & 0x7F)) & 0xFFFFFFF; } while ((b & 0x80) != 0); // At most 28 bits, so it never goes back.
             return v;
         }
 
         while (p < end)
         {
             tick += VarInt();
-            if ((d[p] & 0x80) != 0) status = d[p++];
+            // Without a status of its own, an event is of the same kind as the last note, pedal or other channel event.
+            int status = (d[p] & 0x80) != 0 ? d[p++] : last;
+            if (status < 0xF0) last = status;
             if (status == 0xFF)
             {
                 int type = d[p++], length = VarInt();
@@ -86,7 +99,12 @@ public static class MidiReader
                 if (type == 0x2F) break;
                 continue;
             }
-            if (status is 0xF0 or 0xF7) { p += VarInt(); continue; }
+            if (status is 0xF0 or 0xF7)
+            {
+                int length = VarInt(); // Moves p, so this can't be added to it in one go.
+                p += length;
+                continue;
+            }
 
             int kind = status & 0xF0, channel = status & 0x0F;
             if (kind is 0xC0 or 0xD0) { p++; continue; }
@@ -114,7 +132,7 @@ public static class MidiReader
     {
         if ((division & 0x8000) != 0)
         {
-            double perSecond = (256 - (division >> 8)) * (division & 0xFF);
+            double perSecond = Math.Max(1, (256 - (division >> 8)) * (division & 0xFF));
             return t => t / perSecond;
         }
         var map = new List<(long Tick, double Seconds, double PerTick)> { (0, 0, 0.5 / division) };
@@ -132,5 +150,4 @@ public static class MidiReader
     }
 
     static int Int32(byte[] d, int p) => (d[p] << 24) | (d[p + 1] << 16) | (d[p + 2] << 8) | d[p + 3];
-    static bool Tag(byte[] d, int p, string tag) => tag.Select((c, i) => d[p + i] == c).All(x => x);
 }

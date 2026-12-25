@@ -3,39 +3,75 @@ using Pianofy.Engine;
 namespace Pianofy;
 
 /// <summary>Types notes into the focused window.</summary>
-sealed class KeyboardOutput : IOutput
+/// <param name="send">Where key presses go. Tests pass their own, so nothing is really typed.</param>
+/// <param name="inFront">Whether the window to play into is in front. Tests say so themselves, as with the next one.</param>
+/// <param name="shortcut">Whether Ctrl, Alt or a Windows key is down.</param>
+sealed class KeyboardOutput(Action<IReadOnlyList<KeyMove>>? send = null, Func<bool>? inFront = null, Func<bool>? shortcut = null) : ITyping
 {
-    const ushort Shift = 0x2A;
+    public const ushort Shift = 0x2A, Control = 0x1D, Alt = 0x38, Space = 0x39;
     static readonly Dictionary<char, ushort> Scans = BuildScans();
+    readonly Action<IReadOnlyList<KeyMove>> send = send ?? Native.SendKeys;
+    readonly HashSet<ushort> down = [], lost = [];
+    readonly List<KeyMove> moves = [];
+    /// <summary>When Ctrl or Alt last moved for a note. For a moment after that, they may still seem to be down.</summary>
+    long own;
 
-    /// <summary>The window to play into. Zero means any window except our own.</summary>
+    /// <summary>The window to play into. Zero means lock onto the first window clicked during this run.</summary>
     public nint Target { get; set; }
+    volatile nint lockedTarget;
+    /// <summary>The active target window (explicit or auto-locked for this run).</summary>
+    public nint ActiveTarget => Target != 0 ? Target : lockedTarget;
     public bool RequireFocus { get; set; } = true;
-    /// <summary>How long Shift stays down around sharps, for games that check it once per frame.</summary>
-    public int ShiftMs { get; set; } = 8;
 
-    public bool Ready => !Native.OwnWindowFocused()
-        && (Target == 0 || !RequireFocus || Native.GetForegroundWindow() == Target);
+    public void ClearLock() => lockedTarget = 0;
 
-    public void Press(IReadOnlyList<int> pitches)
+    /// <summary>
+    /// Not while someone holds Ctrl, Alt or a Windows key: with Ctrl+Tab, a "w" in between would be Ctrl+W and close the tab.
+    /// </summary>
+    public bool Ready => (inFront is null ? InFront() : inFront())
+        && (down.Contains(Control) || Environment.TickCount64 - own < 30 || !(shortcut is null ? Native.ShortcutKeyDown() : shortcut()));
+
+    bool InFront()
     {
-        // Shift only surrounds the sharps. Holding it for the note's length would turn
-        // every other note of the chord into a sharp as well.
-        Native.SendKeys([.. pitches.Where(p => !PianoLayout.IsSharp(p)).Select(Scan)], true);
-        ushort[] sharps = [.. pitches.Where(PianoLayout.IsSharp).Select(Scan)];
-        if (sharps.Length == 0) return;
-        Native.SendKeys([Shift], true);
-        try
+        if (Native.OwnWindowFocused()) return false;
+        nint fg = Native.GetForegroundWindow();
+        if (Target != 0) return !RequireFocus || fg == Target;
+        if (lockedTarget != 0 && !Native.IsWindow(lockedTarget)) lockedTarget = 0;
+        if (lockedTarget == 0)
         {
-            Native.SendKeys(sharps, true);
-            if (ShiftMs > 0) Thread.Sleep(ShiftMs);
+            if (fg == 0 || Native.IsShellWindow(fg)) return false;
+            lockedTarget = fg;
+            return true;
         }
-        finally { Native.SendKeys([Shift], false); }
+        return !RequireFocus || fg == lockedTarget;
     }
 
-    public void Release(IReadOnlyList<int> pitches) => Native.SendKeys([.. pitches.Select(Scan)], false);
+    public void Type(Stroke stroke)
+    {
+        moves.Clear();
+        // The game never saw the keys come up that were let go while another window was in front.
+        if (lost.Count > 0 && Ready) { foreach (ushort key in lost) moves.Add(new(key, false)); lost.Clear(); }
+        foreach (char key in stroke.Up) Move(Scans[key], false);
+        if (stroke.Held != Modifier.Shift) Move(Shift, false);
+        if (stroke.Held != Modifier.Control) Move(Control, false);
+        // Down and up in one go. Were Alt down any longer, the player's own F4 could become Alt+F4 and close the game.
+        if (stroke.Loudness != '\0')
+            foreach (var (key, press) in new[] { (Alt, true), (Scans[stroke.Loudness], true), (Scans[stroke.Loudness], false), (Alt, false) }) moves.Add(new(key, press));
+        Move(Space, stroke.Space);
+        // Shift is only down around the sharps. Held for a note's length it would turn all the others into sharps as well.
+        Move(Shift, stroke.Held == Modifier.Shift);
+        Move(Control, stroke.Held == Modifier.Control);
+        foreach (char key in stroke.Down) Move(Scans[key], true);
+        if (moves.Count == 0) return;
+        if (!Ready) foreach (var move in moves) if (!move.Down) lost.Add(move.Scan);
+        send(moves);
+        if (moves.Exists(m => m.Scan is Control or Alt)) own = Environment.TickCount64;
+    }
 
-    static ushort Scan(int pitch) => Scans[PianoLayout.PhysicalKey(pitch)];
+    void Move(ushort key, bool press)
+    {
+        if (press ? down.Add(key) : down.Remove(key)) moves.Add(new(key, press));
+    }
 
     static Dictionary<char, ushort> BuildScans()
     {
@@ -50,6 +86,13 @@ sealed class KeyboardOutput : IOutput
 sealed class SynthOutput : IPiano
 {
     Task<nint>? opening;
+    volatile float volume = 1;
+
+    public double Volume
+    {
+        get => volume;
+        set => volume = (float)Math.Clamp(value, 0, 1);
+    }
 
     /// <summary>Opening the synth can take seconds, so it happens off the playback thread.</summary>
     public void Open() => opening ??= Task.Run(() =>
@@ -67,15 +110,15 @@ sealed class SynthOutput : IPiano
         }
     }
 
-    public void Press(IReadOnlyList<int> pitches)
-    {
-        Press(pitches, [.. pitches.Select(_ => Expression.Even)]);
-    }
-
     public void Press(IReadOnlyList<int> pitches, IReadOnlyList<int> velocities)
     {
+        float vol = volume;
+        if (vol <= 0) return;
         for (int i = 0; i < pitches.Count; i++)
-            Native.midiOutShortMsg(opening!.Result, 0x90u | (uint)pitches[i] << 8 | (uint)velocities[i] << 16);
+        {
+            int v = Math.Clamp((int)Math.Round(velocities[i] * vol), 1, 127);
+            Native.midiOutShortMsg(opening!.Result, 0x90u | (uint)pitches[i] << 8 | (uint)v << 16);
+        }
     }
 
     public void Pedal(bool down) => Native.midiOutShortMsg(opening!.Result, 0xB0u | 64u << 8 | (down ? 127u : 0) << 16);

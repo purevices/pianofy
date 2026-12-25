@@ -17,25 +17,24 @@ A free piano autoplayer for Roblox, Virtual Piano and other 61-key pianos on Win
 
 **Seven recorded pianos.** Grand, soft, upright, electric, classic grand, living room and honky-tonk. You can add your own SoundFonts.
 
-**Plays with feeling.** It brings out the melody, softens the chords and works the sustain pedal. MIDI files keep the loudness and pedal they were recorded with.
+**Plays with feeling.** It brings out the melody, plays a chorus louder than a verse, breathes between phrases and works the sustain pedal. MIDI files keep the loudness and pedal they were recorded with.
 
-**Plays in your game.** It types into Roblox, virtualpiano.net or any other 61-key piano, and pauses when you click away.
+**Plays in your game.** It types into Roblox, virtualpiano.net or any other 61-key piano, and pauses when you click away. It never presses keys faster than the game can see them, so sharps and fast chords come out right. Games with 88 keys, a pedal on the space bar or real loudness work too.
 
-**Finds the speed.** A small neural network that learned from 5,852 piano pieces reads the notes and sets the tempo as soon as you open a sheet. If the sheet comes with the song's length, it uses that.
+**Finds the speed.** Pianofy reads the notes of a sheet, and knows the length and BPM of a million songs without going online. For the exact tempo and rhythm, drop in a recording or MIDI file of the song, or let Pianofy listen while the song plays on your PC.
 
 **Playlists and practice.** Drag songs into playlists and let them play through. Loop a section, slow it down, transpose, or find the key that fits the keyboard best.
 
 <h3>Install &nbsp; <sub>導入</sub></h3>
 
-1. Download **`Pianofy.msi`** from the [latest release](https://github.com/purevices/pianofy/releases/latest). The pianos are inside, so it is about 370 MB.
-2. Open it and follow the steps. It needs no administrator rights, and puts Pianofy on your desktop and in the Start menu.
-3. If Windows asks for .NET, install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
+1. Download **`Pianofy.msi`** from the [latest release](https://github.com/purevices/pianofy/releases/latest). The pianos are inside, so it is about 430 MB.
+2. Open it and follow the steps. It needs no administrator rights, and puts Pianofy on your desktop and in the Start menu. Nothing else has to be installed.
 
 Windows may warn you first, because the installer is not signed. Click **More info**, then **Run anyway**.
 
 **To update,** open the installer of the new version. It replaces the old one and keeps your songs, settings and any sounds you added.
 
-**Rather not install?** Download `Pianofy.zip` instead, unzip it and open `Pianofy.exe`. Keep the `Sounds` folder next to it.
+**Rather not install?** Download `Pianofy.zip` instead, unzip it and open `Pianofy.exe`. Keep the other files next to it.
 
 Works on 64-bit Windows 10 and 11.
 
@@ -45,7 +44,7 @@ Works on 64-bit Windows 10 and 11.
 2. Choose **Listen here** for your speakers, or **Press keys** to play into the window you pick under **Play into**.
 3. Press Play, or <kbd>F4</kbd> from inside your game.
 
-When you copy a sheet from a website, include the part that says `LENGTH: 2:44`. Pianofy sets the speed from it and keeps it out of the notes.
+When you copy a sheet from a website, include the part that says `LENGTH: 2:44`. Pianofy sets the speed from it and keeps it out of the notes. Words such as `Verse 1`, `Chorus x2` or `Artist: ...` are not played either.
 
 <h3>Shortcuts &nbsp; <sub>操作</sub></h3>
 
@@ -57,7 +56,7 @@ When you copy a sheet from a website, include the part that says `LENGTH: 2:44`.
 | <kbd>F9</kbd> <kbd>F10</kbd> | Previous, next song |
 | <kbd>Ctrl</kbd> <kbd>F</kbd> | Search your songs |
 
-The F keys work while your game is in front. You can change them in Settings.
+The F keys work in your game, and everywhere while a song plays on your speakers. The rest of the time they belong to your other programs. You can change them in Settings.
 
 <h3>Writing sheets &nbsp; <sub>楽譜</sub></h3>
 
@@ -71,7 +70,7 @@ The F keys work while your game is in front. You can change them in Settings.
 | `\|` or an empty line | A longer pause |
 | `#BPM 90` | A new tempo from this line on |
 
-This is **Spaced** timing, the default for new sheets. Switch to **Even** to give every note the same time.
+This is **Spaced** timing, the default for new sheets. Switch to **Even** to give every note the same time. **Recorded** appears once you have matched the sheet with a recording, and has its rhythm and speed.
 
 <details>
 <summary><b>File format and VP Autoplayer sheets</b></summary>
@@ -84,17 +83,40 @@ Each song is a text file. Its tempo and notes are saved in the first line, in th
 [adg] s s u o | s d f | o f f f d x
 ```
 
-Other lines starting with `#` are ignored. Songs are kept in `Documents\Pianofy Songs` unless you choose another folder, and settings in `%AppData%\Pianofy`.
+Other lines starting with `#` are ignored. The rhythm of a recording is saved in the first line too. Songs are kept in `Documents\Pianofy Songs` unless you choose another folder, and settings in `%AppData%\Pianofy`.
 
 </details>
 
 <h3>Help &nbsp; <sub>困ったとき</sub></h3>
 
 <details>
-<summary><b>Sharps come out as plain notes</b></summary>
+<summary><b>Sharps or fast notes come out wrong</b></summary>
 <br>
 
-Raise **Shift hold** in Settings. Some games need Shift held a little longer to notice it.
+A game only looks at the keyboard once per frame. Open Settings and choose the **Frames a second** your game really reaches. If you are not sure, press **Play a test tune into the game**. It is Ode to Joy, and sounds wrong when the number is too high.
+
+In Roblox, also turn off **Shift Lock Switch** (<kbd>Esc</kbd>, Settings). Sharps are played with Shift.
+
+</details>
+
+<details>
+<summary><b>Notes ring too long or stop too soon in the game</b></summary>
+<br>
+
+Tell Pianofy under **Sustain pedal** in Settings what your game does:
+
+- **Hold the keys** works everywhere. Keys stay down for as long as a pedal would keep the notes ringing.
+- **Space holds it** is for games where notes ring while the space bar is down.
+- **Space lifts it** is for games where notes ring by themselves and the space bar stops them, like Visual Pianos.
+- **None** lets go of every note when it ends.
+
+</details>
+
+<details>
+<summary><b>The game plays every note equally loud</b></summary>
+<br>
+
+Most games can't do anything else. Visual Pianos can: turn on **Soft and loud, for Visual Pianos** in Settings, and it is told how loud each note is with <kbd>Alt</kbd> and a key. Leave this off in other games and in a browser, or you get wrong notes. The test tune ends with a run that gets louder, so you can hear whether it works.
 
 </details>
 
@@ -110,7 +132,21 @@ The game may be running as administrator. Close Pianofy and run it as administra
 <summary><b>The song is too fast or too slow</b></summary>
 <br>
 
-A sheet without a tempo gets a likely one by itself, and the button in the Tempo section says **Auto**. It is a guess: about 6 in 10 songs come out within a quarter of their real speed. Press the button to see the BPM for 12 kinds of music. To make it exact, type the real song's **BPM** or **Length**, or press **Tap along** and tap once for every note or chord while the real song plays.
+A sheet without a tempo gets a likely one by itself. The button in the Tempo section then says **Auto**, and the percentage next to it is how likely the speed is to be within a quarter of the real one. Press the button for ways to make it exact:
+
+- **Match a recording or MIDI file** finds the sheet in it, and copies the tempo and the rhythm. Dropping the file on Pianofy does the same.
+- **Listen to the song** does that with whatever your PC is playing, like a video in your browser. A minute is usually enough. The sound is never saved.
+- **Same length as the recording** is there for songs Pianofy knows.
+
+You can also type the real song's **Length**, or press **Tap along** and tap once for every note or chord while the real song plays. Its **BPM** alone settles the speed only if the spaces in the sheet are exact, and most people type them by feel.
+
+</details>
+
+<details>
+<summary><b>Is it allowed in Roblox?</b></summary>
+<br>
+
+[Roblox's rules](https://en.help.roblox.com/hc/en-us/articles/56300668614548-Third-Party-Programs-and-Your-Roblox-Account) speak against programs that play for you, so using Pianofy there is at your own risk. Pianofy only presses keys on your keyboard. It does not change Roblox or its files.
 
 </details>
 
@@ -154,6 +190,7 @@ powershell -ExecutionPolicy Bypass -File installer/build.ps1
 - **Classic grand piano:** Zenph Studios and [FreePats](https://freepats.zenvoid.org/Piano/), CC BY 3.0
 - **The other pianos:** Karoryfer Samples, Versilian Studios, Ivy Audio and FreePats, CC0
 - **Fonts:** [Inter](https://github.com/rsms/inter) and [Geist Mono](https://github.com/vercel/geist-font), SIL Open Font License 1.1
+- **Song lengths and BPM:** [MusicBrainz](https://musicbrainz.org/) and [AcousticBrainz](https://acousticbrainz.org/), CC0
 - **Included sheets, and the idea:** [VP Autoplayer](https://github.com/DayLime/VP-Autoplayer), MIT
 
 Full details are in [sounds/CREDITS.txt](sounds/CREDITS.txt) and [THIRD-PARTY.md](THIRD-PARTY.md). Pianofy is not affiliated with Roblox or Virtual Piano.

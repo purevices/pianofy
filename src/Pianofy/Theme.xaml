@@ -98,9 +98,9 @@
     </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="RadioButton" x:Key="Segment">
-    <Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontWeight" Value="Medium"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontWeight" Value="Medium"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="Padding" Value="13,0"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-      <Border Background="Transparent" CornerRadius="14" Padding="13,0" Height="28"><ContentPresenter VerticalAlignment="Center"/></Border>
+      <Border Background="Transparent" CornerRadius="14" Padding="{TemplateBinding Padding}" Height="28"><ContentPresenter VerticalAlignment="Center"/></Border>
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource Text}"/></Trigger>
         <Trigger Property="IsChecked" Value="True"><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/></Trigger>
@@ -237,6 +237,10 @@
         <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Wash}"/></Trigger>
         <Trigger Property="HasItems" Value="True"><Setter TargetName="arrow" Property="Visibility" Value="Visible"/></Trigger>
       </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Separator"><Border Height="1" Margin="10,5" Background="{DynamicResource Line}"/></ControlTemplate></Setter.Value></Setter>
   </Style>
 
   <Style TargetType="ToolTip">

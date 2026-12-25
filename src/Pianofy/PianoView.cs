@@ -5,7 +5,7 @@ using Pianofy.Engine;
 
 namespace Pianofy;
 
-/// <summary>Falling notes above a 61-key keyboard. White notes are plain keys, grey notes need Shift.</summary>
+/// <summary>Falling notes above a keyboard of 61 keys, or of 88 for songs that use them. White notes are plain keys, grey notes need Shift.</summary>
 public sealed class PianoView : FrameworkElement
 {
     const double SecondsVisible = 3;
@@ -21,18 +21,26 @@ public sealed class PianoView : FrameworkElement
     static SolidColorBrush Solid(byte r, byte g, byte b) => Frozen(new SolidColorBrush(Color.FromRgb(r, g, b)));
     static T Frozen<T>(T f) where T : Freezable { f.Freeze(); return f; }
 
-    static readonly int[] WhiteIndex = BuildWhiteIndex();
-    static int[] BuildWhiteIndex()
+    /// <summary>How many white keys there are below each pitch.</summary>
+    static readonly int[] WhitesBelow = [.. Enumerable.Range(0, 129).Select(p => Enumerable.Range(0, p).Count(q => !PianoLayout.IsSharp(q)))];
+
+    Schedule? measured;
+    int lowest = PianoLayout.Low, highest = PianoLayout.High;
+    int Whites => WhitesBelow[highest + 1] - WhitesBelow[lowest];
+
+    /// <summary>Shows the ends of the piano only for songs that reach them, because it makes every key narrower.</summary>
+    void Measure(Schedule schedule)
     {
-        var map = new int[PianoLayout.High - PianoLayout.Low + 1];
-        for (int i = 0, n = 0; i < map.Length; i++) map[i] = PianoLayout.IsSharp(PianoLayout.Low + i) ? n : n++;
-        return map;
+        if (measured == schedule) return;
+        measured = schedule;
+        bool wide = schedule.Hits.Any(h => h.Pitch is < PianoLayout.Low or > PianoLayout.High);
+        (lowest, highest) = wide ? (PianoLayout.Lowest, PianoLayout.Highest) : (PianoLayout.Low, PianoLayout.High);
     }
 
-    static Rect KeyRect(int pitch, double width, double top, double height)
+    Rect KeyRect(int pitch, double width, double top, double height)
     {
-        double w = width / 36;
-        int i = WhiteIndex[pitch - PianoLayout.Low];
+        double w = width / Whites;
+        int i = WhitesBelow[pitch] - WhitesBelow[lowest];
         return PianoLayout.IsSharp(pitch)
             ? new(i * w - w * 0.31, top, w * 0.62, height * 0.6)
             : new(i * w, top, w, height);
@@ -42,12 +50,14 @@ public sealed class PianoView : FrameworkElement
     {
         double width = ActualWidth, height = ActualHeight;
         if (width < 100 || height < 60) return;
-        double keys = Math.Clamp(width / 36 * 4, 56, 112), roll = Math.Max(0, height - keys);
+        Measure(Player?.Schedule ?? Schedule.Empty);
+        // In a low window the keys leave at least half of it to the notes.
+        double keys = Math.Min(Math.Clamp(width / Whites * 4, 56, 112), Math.Max(40, height * 0.45)), roll = height - keys;
         dc.PushClip(new RectangleGeometry(new(0, 0, width, height)));
         dc.DrawRectangle(Roll, null, new(0, 0, width, height));
 
         // Faint lanes under the sharps carry the keyboard's pattern up the roll.
-        for (int p = PianoLayout.Low; p <= PianoLayout.High; p++)
+        for (int p = lowest; p <= highest; p++)
             if (PianoLayout.IsSharp(p)) { var r = KeyRect(p, width, 0, 1); dc.DrawRectangle(Lane, null, new(r.X, 0, r.Width, roll)); }
 
         var down = new HashSet<int>();
@@ -58,7 +68,7 @@ public sealed class PianoView : FrameworkElement
             double scale = roll / span;
 
             dc.PushClip(new RectangleGeometry(new(0, 0, width, roll)));
-            if (!song.IsMidi && !song.ChangesTempo)
+            if (song is { IsMidi: false, ChangesTempo: false, IsRecorded: false })
                 for (double t = Math.Ceiling(now / 4) * 4; t < now + span; t += 4)
                 {
                     double y = Math.Round(roll - (t - now) * scale) + 0.5;
@@ -85,9 +95,9 @@ public sealed class PianoView : FrameworkElement
             dc.Pop();
         }
 
-        for (int p = PianoLayout.Low; p <= PianoLayout.High; p++)
+        for (int p = lowest; p <= highest; p++)
             if (!PianoLayout.IsSharp(p)) DrawKey(dc, p, down.Contains(p), width, roll, keys);
-        for (int p = PianoLayout.Low; p <= PianoLayout.High; p++)
+        for (int p = lowest; p <= highest; p++)
             if (PianoLayout.IsSharp(p)) DrawKey(dc, p, down.Contains(p), width, roll, keys);
         dc.DrawRectangle(Plain, null, new(0, roll - 1, width, 1));
         dc.Pop();

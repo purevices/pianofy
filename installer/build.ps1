@@ -7,13 +7,23 @@ $app = "$out\Pianofy"
 function Assert-Done($step) { if ($LASTEXITCODE) { throw "$step failed." } }
 
 if (-not (Test-Path "$root\sounds\*.sf2")) { throw 'The pianos are missing. Copy the .sf2 files from the last release into the sounds folder.' }
+dotnet test "$root\tests\Pianofy.Tests" -c Release
+Assert-Done 'Running the tests'
 if (Test-Path $out) { Remove-Item $out -Recurse }
 
-dotnet publish "$root\src\Pianofy" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o $app
+# Left-over files of another kind of build can end up in the app, and it then hangs when it opens.
+foreach ($old in "$root\src\Pianofy\obj", "$root\src\Pianofy\bin") { if (Test-Path $old) { Remove-Item $old -Recurse } }
+dotnet publish "$root\src\Pianofy" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=none -o $app
 Assert-Done 'Building the app'
 Copy-Item "$root\THIRD-PARTY.md" $app
 [void](New-Item -ItemType Directory "$app\Licenses")
 Copy-Item "$root\src\Pianofy\Fonts\*OFL.txt" "$app\Licenses"
+
+# .NET is inside the app, so its licences come along.
+$packs = (dotnet nuget locals global-packages --list) -replace '^[^:]*:\s*'
+$net = Get-ChildItem "$packs\microsoft.netcore.app.runtime.win-x64" -Directory | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+Copy-Item "$($net.FullName)\LICENSE.TXT" "$app\Licenses\dotnet-LICENSE.txt"
+Copy-Item "$($net.FullName)\THIRD-PARTY-NOTICES.TXT" "$app\Licenses\dotnet-THIRD-PARTY-NOTICES.txt"
 
 # "1.2.0+fa44b77..." without the commit.
 $version = (Get-Item "$app\Pianofy.exe").VersionInfo.ProductVersion.Split('+')[0]
