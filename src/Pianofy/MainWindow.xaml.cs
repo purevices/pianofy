@@ -50,10 +50,11 @@ public partial class MainWindow : Window
     {
         App.UseTheme(settings.Dark);
         InitializeComponent();
-        var sounds = Pianos.Names();
-        Sound.ItemsSource = sounds;
-        Sound.SelectedItem = settings.Sound is { } chosen && sounds.Contains(chosen) ? chosen : sounds[0];
-        synth = Pianos.Create((string)Sound.SelectedItem);
+        var sounds = Pianos.Choices();
+        string chosen = settings.Sound is { } lastSound && sounds.Any(c => c.Name == lastSound) ? lastSound : Pianos.Names()[0];
+        piano = Pianos.IsHere(chosen) ? chosen : Pianos.Names()[0];
+        ShowSounds(chosen);
+        synth = Pianos.Create(piano);
         synth.Volume = settings.Muted ? 0 : settings.Volume;
         player = new Player(settings.SendKeys ? keyboard : synth);
         Roll.Player = Seek.Player = player;
@@ -72,6 +73,7 @@ public partial class MainWindow : Window
         RefreshSongs();
         LoadSong(settings.LastSong is { } last && File.Exists(last) ? EntryFor(last) : songs.FirstOrDefault());
         if (AppSettings.LoadWarning is { } warn) message = warn;
+        if (piano != chosen) GetPiano(chosen, false); // Chosen in an older version, which came with all of them.
         View(Source.All);
 
         clock.Tick += (_, _) => OnFrame();
@@ -97,6 +99,7 @@ public partial class MainWindow : Window
     {
         CommitFocusedField();
         SaveSpeed();
+        getting?.Cancel();
         base.OnClosing(e);
     }
 
@@ -801,7 +804,7 @@ public partial class MainWindow : Window
     void ForgetPiano()
     {
         synth.Dispose();
-        synth = Pianos.Create((string)Sound.SelectedItem);
+        synth = Pianos.Create(piano);
         synth.Volume = settings.Muted ? 0 : settings.Volume;
         Task.Run(() => GC.Collect(2, GCCollectionMode.Aggressive, true, true));
     }
@@ -812,13 +815,70 @@ public partial class MainWindow : Window
         TargetRow.Visibility = settings.SendKeys ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>A song that is playing waits for the new piano and carries on.</summary>
+    /// <summary>The piano that is heard. The chosen one can still be on its way.</summary>
+    string piano;
+    CancellationTokenSource? getting;
+    string? gettingText;
+
+    void ShowSounds(string chosen)
+    {
+        bool was = loading;
+        loading = true;
+        var sounds = Pianos.Choices();
+        Sound.ItemsSource = sounds;
+        Sound.SelectedItem = sounds.First(c => c.Name == chosen);
+        loading = was;
+    }
+
     void SoundChanged(object s, SelectionChangedEventArgs e)
     {
-        if (loading) return;
-        settings.Sound = (string)Sound.SelectedItem;
+        if (loading || Sound.SelectedItem is not PianoChoice { Name: var name }) return;
+        getting?.Cancel();
+        (getting, gettingText, message) = (null, null, null);
+        if (!Pianos.IsHere(name)) { GetPiano(name, true); return; }
+        settings.Sound = name;
+        if (name != piano) UsePiano(name);
+    }
+
+    /// <summary>Downloads a piano and changes to it. Until then the old one stays.</summary>
+    async void GetPiano(string name, bool asked)
+    {
+        var mine = getting = new();
+        void Show(double part)
+        {
+            string text = $"Getting {name}: {part:0%}";
+            if (gettingText != text) Dispatcher.BeginInvoke(() => { if (getting == mine) { gettingText = text; OnFrame(); } });
+        }
+        gettingText = $"Getting {name}";
+        OnFrame();
+        string? problem = null;
+        try { await Pianos.Get(name, Show, mine.Token); }
+        catch (OperationCanceledException) { return; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { problem = e.Message; }
+        if (getting != mine) return;
+        (getting, gettingText) = (null, null);
+        if (problem is null)
+        {
+            settings.Sound = name;
+            ShowSounds(name);
+            UsePiano(name);
+        }
+        else
+        {
+            // One from an older version is tried again at the next start.
+            if (asked) settings.Sound = piano;
+            ShowSounds(piano);
+            message = $"Couldn't get {name}. {problem}";
+        }
+        OnFrame();
+    }
+
+    /// <summary>A song that is playing waits for the new piano and carries on.</summary>
+    void UsePiano(string name)
+    {
         var old = synth;
-        synth = Pianos.Create(settings.Sound);
+        piano = name;
+        synth = Pianos.Create(name);
         synth.Volume = settings.Muted ? 0 : settings.Volume;
         message = null;
         if (!settings.SendKeys)
@@ -982,6 +1042,7 @@ public partial class MainWindow : Window
             PlayState.Waiting when !settings.SendKeys => "Starting the piano sound",
             PlayState.Waiting when active != 0 && active == Native.GetForegroundWindow() && Native.ShortcutKeyDown() => "Waiting until Ctrl, Alt or the Windows key is let go",
             PlayState.Waiting => $"Waiting for {where} to be in front",
+            _ when gettingText is not null => gettingText,
             _ when message is not null => message,
             PlayState.Playing => settings.SendKeys ? (active != 0 ? $"Pressing keys into {where}" : "Pressing keys") : "Playing here",
             PlayState.Paused => "Paused",

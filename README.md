@@ -15,7 +15,7 @@ A free piano autoplayer for Roblox, Virtual Piano and other 61-key pianos on Win
 
 <h3>What it does &nbsp; <sub>機能</sub></h3>
 
-**Seven recorded pianos.** Grand, soft, upright, electric, classic grand, living room and honky-tonk. You can add your own SoundFonts.
+**Seven recorded pianos.** Grand, soft, upright, electric, classic grand, living room and honky-tonk. The grand comes with the app, and the others are downloaded when you choose them. You can add your own SoundFonts.
 
 **Plays with feeling.** It brings out the melody, plays a chorus louder than a verse, breathes between phrases and works the sustain pedal. MIDI files keep the loudness and pedal they were recorded with.
 
@@ -27,7 +27,7 @@ A free piano autoplayer for Roblox, Virtual Piano and other 61-key pianos on Win
 
 <h3>Install &nbsp; <sub>導入</sub></h3>
 
-1. Download **`Pianofy.msi`** from the [latest release](https://github.com/purevices/pianofy/releases/latest). The pianos are inside, so it is about 430 MB.
+1. Download **`Pianofy.msi`** from the [latest release](https://github.com/purevices/pianofy/releases/latest). It is about 96 MB.
 2. Open it and follow the steps. It needs no administrator rights, and puts Pianofy on your desktop and in the Start menu. Nothing else has to be installed.
 
 Windows may warn you first, because the installer is not signed. Click **More info**, then **Run anyway**.
@@ -154,7 +154,9 @@ You can also type the real song's **Length**, or press **Tap along** and tap onc
 <summary><b>I want a different piano sound</b></summary>
 <br>
 
-Put any SoundFont (`.sf2`) in the `Sounds` folder next to `Pianofy.exe` and restart. It appears under **Sound**. If you used the installer, the folder is `%LocalAppData%\Programs\Pianofy\Sounds`.
+Choose one under **Sound**. A piano with a size next to it is downloaded once, 4 to 31 MB, and kept in `%LocalAppData%\Pianofy\Pianos`. This is the only thing Pianofy itself fetches from the internet.
+
+For your own sounds, put any SoundFont (`.sf2`) in the `Sounds` folder next to `Pianofy.exe` and restart. It appears under **Sound**. If you used the installer, the folder is `%LocalAppData%\Programs\Pianofy\Sounds`.
 
 </details>
 
@@ -169,17 +171,17 @@ dotnet test
 dotnet run --project src/Pianofy
 ```
 
-The pianos are too big for the repository, so `dotnet run` uses the sound built into Windows. To make `Pianofy.msi` and `Pianofy.zip` like the ones in a release, copy the `.sf2` files from the release into `sounds`, then:
+The pianos are too big for the repository, so `dotnet run` starts with the sound built into Windows and offers to download the others. This makes `Pianofy.msi` and `Pianofy.zip` like the ones in a release, and downloads the grand piano first:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File installer/build.ps1
 ```
 
 <details>
-<summary><b>Getting the pianos without the release</b></summary>
+<summary><b>Making the pianos yourself</b></summary>
 <br>
 
-`sounds/get-sounds.ps1` downloads three of them. `tools/MakePianos` makes the other four from the recordings listed in [sounds/CREDITS.txt](sounds/CREDITS.txt), and needs ffmpeg.
+`sounds/get-sounds.ps1` downloads three of them. `tools/MakePianos` makes the other four from the recordings listed in [sounds/CREDITS.txt](sounds/CREDITS.txt), and needs ffmpeg. `tools/MakePianos pack` then turns each `.sf2` into the small `.piano` file that Pianofy uses, without losing anything.
 
 </details>
 

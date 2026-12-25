@@ -175,9 +175,9 @@ public class EngineTests
         string dir = Directory.CreateTempSubdirectory().FullName;
         try
         {
-            Assert.Equal([Pianos.BuiltIn], Pianos.Names(Path.Combine(dir, "missing")));
+            Assert.Equal([Pianos.BuiltIn], Pianos.Names(Path.Combine(dir, "missing"), Path.Combine(dir, "missing")));
             foreach (string n in new[] { "Upright piano", "Grand piano", "Celesta", "Soft piano" }) File.WriteAllText(Path.Combine(dir, n + ".sf2"), "");
-            Assert.Equal(["Grand piano", "Grand piano in a concert hall", "Soft piano", "Upright piano", "Celesta", Pianos.BuiltIn], Pianos.Names(dir));
+            Assert.Equal(["Grand piano", "Grand piano in a concert hall", "Soft piano", "Upright piano", "Celesta", Pianos.BuiltIn], Pianos.Names(dir, Path.Combine(dir, "missing")));
         }
         finally { Directory.Delete(dir, true); }
     }

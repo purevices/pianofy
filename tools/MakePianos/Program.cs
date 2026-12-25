@@ -1,9 +1,22 @@
 // Turns piano recordings into the SF2 files Pianofy plays. Needs ffmpeg.
 //   dotnet run --project tools/MakePianos -- <salamander|soft|upright|electric> <unpacked folder> <output.sf2>
+//   dotnet run --project tools/MakePianos -- pack <input.sf2> <output.piano>
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+
+if (args[0] == "pack")
+{
+    // The small file that Pianofy ships or downloads. Unpacking it here proves that nothing was lost.
+    byte[] whole = File.ReadAllBytes(args[1]), small = Pianofy.Engine.PackedFont.Pack(whole);
+    using var back = new MemoryStream();
+    Pianofy.Engine.PackedFont.Unpack(small).CopyTo(back);
+    if (!back.ToArray().AsSpan().SequenceEqual(whole)) throw new InvalidDataException("Packing lost something.");
+    File.WriteAllBytes(args[2], small);
+    Console.WriteLine($"{whole.Length / 1e6:0.0} MB to {small.Length / 1e6:0.0} MB");
+    return;
+}
 
 const int Low = 36, High = 96; // Pianofy's 61 keys.
 var (kind, folder, output) = (args[0], args[1], args[2]);

@@ -41,6 +41,8 @@ public sealed class AppSettings
 {
     /// <summary>Set PIANOFY_HOME to keep settings and songs in one folder of your choice.</summary>
     static readonly string? Home = Environment.GetEnvironmentVariable("PIANOFY_HOME");
+    /// <summary>For big files that belong to this PC only.</summary>
+    public static string LocalFolder => Home ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pianofy");
     static readonly string FilePath = Path.Combine(
         Home ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Pianofy"), "settings.json");
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };

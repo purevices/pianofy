@@ -6,7 +6,11 @@ $out = "$root\release"
 $app = "$out\Pianofy"
 function Assert-Done($step) { if ($LASTEXITCODE) { throw "$step failed." } }
 
-if (-not (Test-Path "$root\sounds\*.sf2")) { throw 'The pianos are missing. Copy the .sf2 files from the last release into the sounds folder.' }
+$grand = "$root\sounds\Grand piano.piano"
+if (-not (Test-Path $grand)) {
+    $ProgressPreference = 'SilentlyContinue'
+    Invoke-WebRequest https://github.com/purevices/pianofy/releases/download/pianos-1/Grand-piano.piano -OutFile $grand -UseBasicParsing
+}
 dotnet test "$root\tests\Pianofy.Tests" -c Release
 Assert-Done 'Running the tests'
 if (Test-Path $out) { Remove-Item $out -Recurse }

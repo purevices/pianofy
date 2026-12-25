@@ -5,3 +5,4 @@ dist/
 *.user
 sounds/*.sf2
 release/
+sounds/*.piano
